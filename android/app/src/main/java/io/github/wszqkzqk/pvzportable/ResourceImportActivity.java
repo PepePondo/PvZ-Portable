@@ -42,6 +42,7 @@ import androidx.documentfile.provider.DocumentFile;
 
 import java.io.BufferedOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -133,6 +134,88 @@ public class ResourceImportActivity extends AppCompatActivity {
         btnLaunchGame.setOnClickListener(v -> launchGame());
 
         refreshStatus();
+        if (!hasResources()) portHubImport();
+    }
+
+    // PortHub: it copies the game (main.pak and properties/) to Internal storage/PortHub/Plants vs Zombies.
+    // When that folder is there, the game is imported from it by path (after asking once for All files
+    // access) and started, instead of waiting for the player to pick it. Declining keeps this screen.
+    private static File portHubDir() {
+        return new File(android.os.Environment.getExternalStorageDirectory(), "PortHub/Plants vs Zombies");
+    }
+
+    private boolean askedForPortHubAccess = false;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (askedForPortHubAccess) {
+            askedForPortHubAccess = false;
+            if (android.os.Environment.isExternalStorageManager()) portHubImport();
+        }
+    }
+
+    private void portHubImport() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R || !portHubDir().isDirectory()) return;
+        if (getSharedPreferences("porthub", MODE_PRIVATE).getBoolean("declined", false)) return;
+        if (!android.os.Environment.isExternalStorageManager()) {
+            new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Use the game PortHub copied?")
+                .setMessage("PortHub copied Plants vs. Zombies to Internal storage/PortHub/Plants vs Zombies. To import it "
+                    + "from there, switch on \"All files access\" for this app on the next screen, then come back.")
+                .setPositiveButton("Open settings", (d, w) -> {
+                    askedForPortHubAccess = true;
+                    startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+                })
+                .setNegativeButton("Pick it myself", (d, w) ->
+                    getSharedPreferences("porthub", MODE_PRIVATE).edit().putBoolean("declined", true).apply())
+                .show();
+            return;
+        }
+        File source = portHubDir();
+        if (!new File(source, "main.pak").isFile()) return;
+        setWorking(true);
+        new Thread(() -> {
+            try {
+                copyFile(new File(source, "main.pak"), new File(gameDir, "main.pak"));
+                copyDir(new File(source, "properties"), new File(gameDir, "properties"));
+                runOnUiThread(() -> {
+                    setWorking(false);
+                    refreshStatus();
+                    if (hasResources()) launchGame();
+                });
+            } catch (IOException e) {
+                Log.e("PvZPortable", "PortHub import failed", e);
+                runOnUiThread(() -> {
+                    setWorking(false);
+                    refreshStatus();
+                    Toast.makeText(this, "Couldn't import from PortHub: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        }, "porthub-import").start();
+    }
+
+    private static void copyDir(File from, File to) throws IOException {
+        File[] kids = from.listFiles();
+        if (kids == null) return;
+        if (!to.isDirectory() && !to.mkdirs()) throw new IOException("can't create " + to);
+        for (File k : kids) {
+            File out = new File(to, k.getName());
+            if (k.isDirectory()) copyDir(k, out);
+            else copyFile(k, out);
+        }
+    }
+
+    private static void copyFile(File from, File to) throws IOException {
+        File tmp = new File(to.getPath() + ".part");
+        try (InputStream in = new FileInputStream(from); OutputStream out = new FileOutputStream(tmp)) {
+            byte[] buf = new byte[1 << 16];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        }
+        if (to.exists() && !to.delete()) throw new IOException("can't replace " + to);
+        if (!tmp.renameTo(to)) throw new IOException("can't finish " + to);
     }
 
     private boolean hasResources() {

@@ -1,0 +1,142 @@
+# PortHub build of PvZ Portable.
+# - When run by hand (Actions > PortHub > Run workflow) merges the original project's changes into the porthub branch.
+#   If the PortHub patch no longer merges cleanly, it opens an issue instead.
+# - Builds a signed APK and publishes it as the latest release, which PortHub installs.
+name: PortHub
+
+on:
+  push:
+    branches:
+      - porthub
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: porthub
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  UPSTREAM: https://github.com/wszqkzqk/PvZ-Portable.git
+  UPSTREAM_BRANCH: main
+
+jobs:
+  sync:
+    name: Merge upstream
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.merge.outputs.changed }}
+    steps:
+      - name: Clone
+        uses: actions/checkout@v4
+        with:
+          ref: porthub
+          fetch-depth: 0
+
+      - name: Merge
+        id: merge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch "$UPSTREAM" "$UPSTREAM_BRANCH"
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "Already up to date with upstream."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git merge --no-edit -m "Merge upstream changes" FETCH_HEAD
+          git push origin HEAD:porthub
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Report a failed merge
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create -R "$GITHUB_REPOSITORY" \
+            --title "Upstream changes no longer merge with the PortHub patch" \
+            --body "The merge from $UPSTREAM ($UPSTREAM_BRANCH) failed: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. The last release keeps working; merge by hand to resume updates."
+
+  build:
+    name: Build and release
+    needs: sync
+    if: >-
+      always() && (github.event_name == 'push' ||
+      (needs.sync.result == 'success' &&
+      (needs.sync.outputs.changed == 'true' || github.event_name == 'workflow_dispatch')))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone
+        uses: actions/checkout@v4
+        with:
+          ref: porthub
+          fetch-depth: 0
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+
+      - name: NDK
+        run: |
+          NDK_DIR="$ANDROID_NDK_LATEST_HOME"
+          echo "ANDROID_NDK=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
+          NDK_VER=$(grep -oP 'Pkg\.Revision = \K[\d.]+' "$NDK_DIR/source.properties" || echo unknown)
+          echo "VCPKG_TC=ndk-$NDK_VER-lto" >> "$GITHUB_ENV"
+
+      - name: Restore vcpkg binary cache
+        uses: actions/cache@v4
+        with:
+          path: vcpkg-cache
+          key: vcpkg-android-${{ env.VCPKG_TC }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'CMake/triplets/arm64-android.cmake') }}
+          restore-keys: |
+            vcpkg-android-${{ env.VCPKG_TC }}-
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgJsonGlob: vcpkg.json
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PORTHUB_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.PORTHUB_KEYSTORE_PASSWORD }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/porthub.jks"
+          pw=$(printf '%s' "$KEYSTORE_PASSWORD" | tr -d '\r\n')
+          export PVZP_KEYSTORE_FILE="$RUNNER_TEMP/porthub.jks" PVZP_KEYSTORE_PASSWORD="$pw" PVZP_KEY_ALIAS=porthub PVZP_KEY_PASSWORD="$pw"
+          cd android
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          gradle wrapper
+          ./gradlew assembleRelease --no-daemon -PporthubVersionCode=$((1000 + GITHUB_RUN_NUMBER)) \
+            -PcmakeArgs=-DCMAKE_C_FLAGS=-flto,-DCMAKE_CXX_FLAGS=-flto,-DCMAKE_SHARED_LINKER_FLAGS=-flto
+          rm -f "$RUNNER_TEMP/porthub.jks"
+          find . -name "*.apk" -path "*/release/*" -exec cp {} "$GITHUB_WORKSPACE/pvz-portable-porthub-arm64-v8a.apk" \;
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="porthub-$GITHUB_RUN_NUMBER"
+          gh release create "$tag" pvz-portable-porthub-arm64-v8a.apk -R "$GITHUB_REPOSITORY" \
+            --target "$(git rev-parse HEAD)" --latest \
+            --title "PvZ Portable for PortHub (build $GITHUB_RUN_NUMBER)" \
+            --notes "PvZ Portable with PortHub's patch: imports Plants vs. Zombies from Internal storage/PortHub/Plants vs Zombies, where PortHub copies it, by itself instead of waiting on its import screen. Installs next to the original app as io.github.wszqkzqk.pvzportable.porthub. arm64. Built from $(git rev-parse --short HEAD)."
