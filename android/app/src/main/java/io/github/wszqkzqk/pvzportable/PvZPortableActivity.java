@@ -56,6 +56,7 @@ public class PvZPortableActivity extends SDLActivity {
             return;
         }
 
+        usePortHubSaves(extDir);
         super.onCreate(savedInstanceState);
         hideSystemUI();
         setupImeLayoutAdjustment();
@@ -66,6 +67,39 @@ public class PvZPortableActivity extends SDLActivity {
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                 mBackCallback
             );
+        }
+    }
+
+    /**
+     * PortHub: keeps saves in Internal storage/PortHub/Plants vs Zombies/Saves (userdata/ inside it), next to the game
+     * PortHub copied, when this app can write there (All files access, granted for PortHub's import). There they
+     * survive the app being uninstalled, and PortHub's Steam Cloud download (users.dat, user1.dat...) lands in them.
+     * Saves made before this are copied over once. The native side reads PVZ_PORTHUB_APPDATA.
+     */
+    private void usePortHubSaves(File extDir) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !android.os.Environment.isExternalStorageManager()) return;
+        File game = new File(android.os.Environment.getExternalStorageDirectory(), "PortHub/Plants vs Zombies");
+        if (!game.isDirectory()) return;
+        File saves = new File(game, "Saves");
+        File userdata = new File(saves, "userdata");
+        try {
+            File old = extDir != null ? new File(extDir, "userdata") : null;
+            if (!userdata.exists() && old != null && old.isDirectory()) copyTree(old, userdata);
+            if (!userdata.isDirectory() && !userdata.mkdirs()) return;
+            android.system.Os.setenv("PVZ_PORTHUB_APPDATA", saves.getAbsolutePath() + "/", true);
+            Log.i(TAG, "Saves: " + saves.getAbsolutePath());
+        } catch (Exception e) {
+            Log.w(TAG, "PortHub saves folder not used: " + e);
+        }
+    }
+
+    private static void copyTree(File from, File to) throws java.io.IOException {
+        if (from.isDirectory()) {
+            if (!to.isDirectory() && !to.mkdirs()) throw new java.io.IOException("Couldn't create " + to);
+            String[] names = from.list();
+            if (names != null) for (String n : names) copyTree(new File(from, n), new File(to, n));
+        } else {
+            java.nio.file.Files.copy(from.toPath(), to.toPath());
         }
     }
 

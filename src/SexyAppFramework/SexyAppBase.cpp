@@ -3342,8 +3342,15 @@ void SexyAppBase::Init()
 
 #if defined(__ANDROID__) && !defined(__TERMUX__)
 	{
+		// PortHub: its activity sets this to Internal storage/PortHub/Plants vs Zombies/Saves/ when it can write
+		// there, so saves survive the app being uninstalled and PortHub's Steam Cloud download reaches them.
+		const char* aPortHub = getenv("PVZ_PORTHUB_APPDATA");
 		const char* aExtPath = SDL_GetAndroidExternalStoragePath();
-		if (aExtPath)
+		if (aPortHub && *aPortHub)
+		{
+			SetAppDataFolder(aPortHub);
+		}
+		else if (aExtPath)
 		{
 			SetAppDataFolder(std::string(aExtPath) + "/");
 		}
