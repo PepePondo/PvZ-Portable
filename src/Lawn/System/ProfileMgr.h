@@ -19,15 +19,16 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __PROFILEMGR_H__
-#define __PROFILEMGR_H__
+#ifndef PVZP_LAWN_SYSTEM_PROFILEMGR_H
+#define PVZP_LAWN_SYSTEM_PROFILEMGR_H
 
+#include <cstdint>
 #include <map>
 #include <string>
 #include "../../SexyAppFramework/Common.h"
+#include "PlayerInfo.h"
 
 class DataSync;
-class PlayerInfo;
 typedef std::pair<std::string, PlayerInfo> ProfilePair;
 typedef std::map<std::string, PlayerInfo, Sexy::StringLessNoCase> ProfileMap;
 
@@ -35,8 +36,8 @@ class ProfileMgr
 {
 protected:
 	ProfileMap			mProfileMap;
-	unsigned long		mNextProfileId;
-	unsigned long		mNextProfileUseSeq;
+	uint32_t			mNextProfileId;
+	uint32_t			mNextProfileUseSeq;
 
 protected:
 	void				SyncState(DataSync& theSync);
@@ -56,7 +57,7 @@ public:
 	void		Clear();
 	void				Load();
 	void				Save();
-	inline int			GetNumProfiles() const { return mProfileMap.size(); }
+	inline size_t		GetNumProfiles() const { return mProfileMap.size(); }
 	PlayerInfo*			GetProfile(const std::string& theName);
 	PlayerInfo*			AddProfile(const std::string& theName);
 	PlayerInfo*			GetAnyProfile();

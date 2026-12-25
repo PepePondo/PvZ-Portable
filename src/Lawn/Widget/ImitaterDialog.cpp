@@ -18,6 +18,7 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
+#include <memory>
 
 #include "../Plant.h"
 #include "GameButton.h"
@@ -28,6 +29,7 @@
 #include "../ToolTipWidget.h"
 #include "../../GameConstants.h"
 #include "widget/WidgetManager.h"
+#include "graphics/Graphics.h"
 
 constexpr const int IMITATER_DIALOG_WIDTH = 500;
 constexpr const int IMITATER_DIALOG_HEIGHT = 600;
@@ -123,7 +125,7 @@ void ImitaterDialog::ShowToolTip()
 	else if (aSeedType != mToolTipSeed)
 	{
 		RemoveToolTip();
-		uint aRecFlags = mApp->mSeedChooserScreen->SeedNotRecommendedToPick(aSeedType);
+		uint32_t aRecFlags = mApp->mSeedChooserScreen->SeedNotRecommendedToPick(aSeedType);
 		if (mApp->mSeedChooserScreen->SeedNotAllowedToPick(aSeedType))
 		{
 			mToolTip->SetWarningText("[NOT_ALLOWED_ON_THIS_LEVEL]");

@@ -22,10 +22,11 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __SEXY_RESOURCEMANAGER_H__
-#define __SEXY_RESOURCEMANAGER_H__
+#ifndef PVZP_SEXYAPPFRAMEWORK_MISC_RESOURCEMANAGER_H
+#define PVZP_SEXYAPPFRAMEWORK_MISC_RESOURCEMANAGER_H
 
 #include "Common.h"
+#include "ResourceGroupTracker.h"
 #include "graphics/Image.h"
 #include "SexyAppBase.h"
 #include "XMLParser.h"
@@ -44,6 +45,7 @@ namespace Sexy
 class XMLParser;
 class XMLElement;
 class Image;
+class MemoryImage;
 class SoundInstance;
 class SexyAppBase;
 class _Font;
@@ -129,6 +131,9 @@ public: // TODO: revert to protected
 	typedef std::map<std::string,ResList,StringLessNoCase> ResGroupMap;
 
 	std::set<std::string,StringLessNoCase> mLoadedGroups;
+#ifdef PVZP_LOW_MEMORY
+	std::map<std::string, int, StringLessNoCase> mGroupRefCounts;
+#endif
 
 	ResMap					mImageMap;
 	ResMap					mSoundMap;
@@ -163,8 +168,8 @@ public: // TODO: revert to protected
 	void					DeleteMap(ResMap &theMap);
 	virtual void			DeleteResources(ResMap &theMap, const std::string &theGroup);
 
-	bool					LoadAlphaGridImage(ImageRes *theRes, GLImage *theImage);
-	bool					LoadAlphaImage(ImageRes *theRes, GLImage *theImage);
+	bool					LoadAlphaGridImage(ImageRes *theRes, MemoryImage *theImage);
+	bool					LoadAlphaImage(ImageRes *theRes, MemoryImage *theImage);
 	virtual bool			DoLoadImage(ImageRes *theRes);
 	virtual bool			DoLoadFont(FontRes* theRes);
 	virtual bool			DoLoadSound(SoundRes* theRes);
@@ -192,6 +197,8 @@ public:
 
 	virtual void			StartLoadResources(const std::string &theGroup);
 	virtual bool			LoadResources(const std::string &theGroup);
+	bool					AcquireGroup(const std::string& theGroup);
+	void					ReleaseGroup(const std::string& theGroup);
 
 	bool					ReplaceImage(const std::string &theId, Image *theImage);
 	bool					ReplaceSound(const std::string &theId, intptr_t theSound);
@@ -220,7 +227,6 @@ public:
 	void					SetAllowMissingProgramImages(bool allow);
 
 	virtual void			DeleteResources(const std::string &theGroup);
-	void					ReleaseTrackedResources(std::vector<std::string>& theNames);
 	void					DeleteExtraImageBuffers(const std::string &theGroup);
 
 	const ResList*			GetCurResGroupList()	{return mCurResGroupList;}

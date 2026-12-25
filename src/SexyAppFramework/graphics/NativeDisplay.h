@@ -22,8 +22,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __NATIVEDISPLAY_H__
-#define __NATIVEDISPLAY_H__
+#ifndef PVZP_SEXYAPPFRAMEWORK_GRAPHICS_NATIVEDISPLAY_H
+#define PVZP_SEXYAPPFRAMEWORK_GRAPHICS_NATIVEDISPLAY_H
 #include "Common.h"
 
 namespace Sexy
@@ -33,9 +33,9 @@ class NativeDisplay
 {
 public:
 	int						mRGBBits;
-	ulong					mRedMask;
-	ulong					mGreenMask;
-	ulong					mBlueMask;
+	uint32_t				mRedMask;
+	uint32_t				mGreenMask;
+	uint32_t				mBlueMask;
 	int						mRedBits;
 	int						mGreenBits;
 	int						mBlueBits;

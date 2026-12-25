@@ -46,7 +46,6 @@
 #include "../PvzpLib/PvzpCommon.h"
 #include "graphics/Font.h"
 #include "../PvzpLib/Reanimator.h"
-#include "misc/Debug.h"
 #include "misc/MTRand.h"
 #include "../PvzpLib/PvzpParticle.h"
 #include "../PvzpLib/EffectSystem.h"
@@ -1609,7 +1608,10 @@ void Challenge::UpdateConveyorBelt()
 		aSeedPickArray[5].mItem = SEED_ICESHROOM;
 		aSeedPickArray[5].mWeight = 10;
 	}
-	else PVZP_ASSERT(false);
+	else
+	{
+		PVZP_ASSERT(false);
+	}
 
 	for (int i = 0; i < aSeedPickCount; i++)
 	{
@@ -2112,7 +2114,7 @@ void Challenge::DrawBeghouled(Graphics* g)
 
 			Image* aImageOverlay = Sexy::IMAGE_BEGHOULED_TWIST_OVERLAY;
 			Rect aSrcRect = Rect(0, 0, aImageOverlay->mWidth, aImageOverlay->mHeight);
-			PvzpBltMatrix(g, aImageOverlay, aTransform, g->mClipRect, Color(255, 255, 255, 128), g->mDrawMode, aSrcRect);
+			PvzpBltMatrix(g, aImageOverlay, aTransform, g->mClipRect, Color(255, 255, 255, 128), g->mDrawMode, aSrcRect, g->mFilter);
 		}
 	}
 }
@@ -2250,7 +2252,7 @@ void Challenge::InitZombieWavesSurvival()
 	mBoard->mZombieAllowed[ZOMBIE_NORMAL] = true;
 	MTRand aLevelRNG = MTRand(mBoard->GetLevelRandSeed());
 
-	if (aLevelRNG.Next((unsigned long)5) == 0)
+	if (aLevelRNG.Next((uint32_t)5) == 0)
 	{
 		mBoard->mZombieAllowed[ZOMBIE_NEWSPAPER] = true;
 	}
@@ -2262,7 +2264,7 @@ void Challenge::InitZombieWavesSurvival()
 	int aCapacity = std::min(mSurvivalStage + 1, 9);
 	while (aCapacity > 0)
 	{
-		ZombieType aRandZombie = (ZombieType)aLevelRNG.Next((unsigned long)NUM_ZOMBIE_TYPES);
+		ZombieType aRandZombie = (ZombieType)aLevelRNG.Next((uint32_t)NUM_ZOMBIE_TYPES);
 		if (mBoard->mZombieAllowed[aRandZombie])																	continue;
 		if (mBoard->IsZombieTypePoolOnly(aRandZombie) && !mBoard->StageHasPool())									continue;
 		if (mBoard->StageHasRoof() && (aRandZombie == ZOMBIE_DIGGER || aRandZombie == ZOMBIE_DANCER))				continue;
@@ -2764,7 +2766,7 @@ void Challenge::SpawnZombieWave()
 void Challenge::DrawStormFlash(Graphics* g, int theTime, int theMaxAmount)
 {
 	MTRand aDrawRand = MTRand(mBoard->mMainCounter / 6);
-	int aDarkness = PvzpAnimateCurve(150, 0, theTime, 255 - theMaxAmount, 255, CURVE_LINEAR) + aDrawRand.NextNoAssert((unsigned long)64) - 32;
+	int aDarkness = PvzpAnimateCurve(150, 0, theTime, 255 - theMaxAmount, 255, CURVE_LINEAR) + aDrawRand.NextNoAssert((uint32_t)64) - 32;
 	g->SetColor(Color(0, 0, 0, std::clamp(aDarkness, 0, 255)));
 	g->FillRect(-1000, -1000, 2800, 2600);
 
@@ -3189,8 +3191,7 @@ GridItem* Challenge::GetPortalLeftRight(int theGridX, int theGridY, int theToLef
 		int aIsDir = (aPortalX > theGridX) ^ theToLeft;
 		if (aGridItem->IsOpenPortal() && aIsDir && aGridItem->mGridY == theGridY)
 		{
-			int aIsCls = (aGridItemRecord->mGridX > aPortalX) ^ theToLeft;
-			if (!aGridItemRecord || aIsCls)
+			if (!aGridItemRecord || ((aGridItemRecord->mGridX > aPortalX) ^ theToLeft))
 			{
 				aGridItemRecord = aGridItem;
 			}
@@ -4020,7 +4021,7 @@ ZombieType Challenge::IZombieSeedTypeToZombieType(SeedType theSeedType)
 	default:						PVZP_ASSERT(false);
 	}
 
-	unreachable();
+	Sexy::Unreachable();
 }
 
 void Challenge::IZombiePlaceZombie(ZombieType theZombieType, int theGridX, int theGridY)

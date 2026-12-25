@@ -18,6 +18,7 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
+#include <memory>
 
 #include "UserDialog.h"
 #include "GameButton.h"
@@ -25,7 +26,6 @@
 #include "../../Resources.h"
 #include "../System/ProfileMgr.h"
 #include "../System/PlayerInfo.h"
-#include "../../PvzpLib/PvzpStringFile.h"
 #include "widget/ListWidget.h"
 
 static constexpr ListWidgetColorScheme gUserListWidgetColors{

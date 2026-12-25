@@ -33,6 +33,8 @@
 #include "../PvzpLib/Attachment.h"
 #include "Widget/AchievementsScreen.h"
 #include <algorithm>
+#include "../PvzpLib/PvzpCommon.h"
+#include "graphics/Graphics.h"
 
 constinit const ProjectileDefinition gProjectileDefinition[] = {
 	{ .mProjectileType = ProjectileType::PROJECTILE_PEA, .mImageRow = 0, .mDamage = 20 },
@@ -1058,7 +1060,7 @@ void Projectile::Draw(Graphics* g)
 			float aOffsetY = mPosZ + mPosY + aCelHeight * 0.5f;
 			SexyTransform2D aTransform;
 			PvzpScaleRotateTransformMatrix(aTransform, aOffsetX + mBoard->mX, aOffsetY + mBoard->mY, mRotation, aScale, aScale);
-			PvzpBltMatrix(g, aImage, aTransform, g->mClipRect, Color::White, g->mDrawMode, aSrcRect);
+			PvzpBltMatrix(g, aImage, aTransform, g->mClipRect, Color::White, g->mDrawMode, aSrcRect, g->mFilter);
 		}
 	}
 

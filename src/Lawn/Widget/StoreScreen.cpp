@@ -38,12 +38,12 @@
 #include "../../PvzpLib/PvzpFoley.h"
 #include "../../PvzpLib/PvzpCommon.h"
 #include "../../PvzpLib/Reanimator.h"
-#include "misc/Debug.h"
 #include "../../PvzpLib/PvzpStringFile.h"
 #include "graphics/ImageFont.h"
 #include "widget/WidgetManager.h"
 #include "AchievementsScreen.h"
 #include <algorithm>
+#include <memory>
 
 constexpr const int STORESCREEN_ITEMOFFSET_1_X = 422;
 constexpr const int STORESCREEN_ITEMOFFSET_1_Y = 206;
@@ -98,9 +98,7 @@ StoreScreen::StoreScreen(LawnApp* theApp) : Dialog(nullptr, nullptr, DIALOG_STOR
 	mEasyBuyingCheat = false;
 	mWaitForDialog = false;
 	mCoins.DataArrayInitialize(1024U, "coins");
-	mLoadedResourceNames.push_back("DelayLoad_Store");
-	for (std::string& resource : mLoadedResourceNames)
-		PvzpLoadResources(resource.c_str());
+	mResourceGroups.Acquire("DelayLoad_Store");
 	Resize(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
 	mPottedPlantSpecs.InitializePottedPlant(SEED_MARIGOLD);
 	mPottedPlantSpecs.mDrawVariation = (DrawVariation)RandRangeInt(VARIATION_MARIGOLD_WHITE, VARIATION_MARIGOLD_LIGHT_GREEN);
@@ -222,8 +220,6 @@ bool StoreScreen::IsItemSoldOut(StoreItem theStoreItem)
 	else if (IsPottedPlant(theStoreItem))
 		return mApp->mZenGarden->IsZenGardenFull(true) || aPlayer->mPurchases[theStoreItem] == static_cast<uint32_t>(GetCurrentDaysSince2000(mApp->GetNowTime()));
 	else return aPlayer->mPurchases[theStoreItem];
-
-	unreachable();
 }
 
 bool StoreScreen::IsItemUnavailable(StoreItem theStoreItem)
@@ -767,7 +763,7 @@ void StoreScreen::Update()
 						}
 					}
 
-					int aDaveMessage = PvzpPickFromWeightedArray(aPickArray, 4);
+					int aDaveMessage = static_cast<int>(PvzpPickFromWeightedArray(aPickArray, 4));
 					mPreviousAmbientSpeechIndex = aDaveMessage;
 					SetBubbleText(aDaveMessage, 800, false);
 					mAmbientSpeechCountDown = RandRangeInt(500, 1000);

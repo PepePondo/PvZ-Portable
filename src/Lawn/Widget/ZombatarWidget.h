@@ -19,13 +19,14 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __ZOMBATARWIDGET_H__
-#define __ZOMBATARWIDGET_H__
+#ifndef PVZP_LAWN_WIDGET_ZOMBATARWIDGET_H
+#define PVZP_LAWN_WIDGET_ZOMBATARWIDGET_H
 
 #include "widget/Widget.h"
 #include "widget/ButtonListener.h"
 #include "../System/Zombatar.h"
 #include <memory>
+#include <cstdint>
 
 class GameSelector;
 class LawnApp;

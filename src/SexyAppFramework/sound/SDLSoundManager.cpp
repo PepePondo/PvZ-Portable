@@ -24,6 +24,12 @@
 #include "paklib/PakInterface.h"
 #include <memory>
 #include <vector>
+#include <cstdint>
+#include "misc/Log.h"
+
+#ifdef PVZP_LOW_MEMORY
+static constexpr size_t LOW_MEMORY_AUDIO_CACHE_BUDGET = 12 * 1024 * 1024;
+#endif
 
 using namespace Sexy;
 
@@ -81,83 +87,159 @@ bool SDLSoundManager::DecodeSound(intptr_t theSfxID, const std::string& theFilen
 	for (const char* aFormat : aFormats)
 	{
 		std::string aFilename = theFilename + aFormat;
-		PFILE* fp = p_fopen(aFilename.c_str(), "rb");
-		if (fp == nullptr)
+		auto aFile = OpenPakFile(aFilename.c_str(), "rb");
+		if (!aFile)
 			continue;
 
-		p_fseek(fp, 0, SEEK_END);
-		const size_t aFileSize = p_ftell(fp);
-		p_fseek(fp, 0, SEEK_SET);
+		p_fseek(aFile.get(), 0, SEEK_END);
+		const size_t aFileSize = p_ftell(aFile.get());
+		p_fseek(aFile.get(), 0, SEEK_SET);
 		std::vector<uint8_t> aData(aFileSize);
-		const size_t aReadSize = p_fread(aData.data(), 1, aFileSize, fp);
-		p_fclose(fp);
+		const size_t aReadSize = p_fread(aData.data(), 1, static_cast<int>(aFileSize), aFile.get());
 		if (aReadSize != aFileSize)
 			continue;
 
-#ifdef LOW_MEMORY
-		constexpr bool aPredecode = false;
-#else
-		constexpr bool aPredecode = true;
-#endif
 		MIX_Audio* aAudio = MIX_LoadAudio_IO(
-			mMixer, SDL_IOFromConstMem(aData.data(), aData.size()), aPredecode, true);
+			mMixer, SDL_IOFromConstMem(aData.data(), aData.size()), true, true);
 		if (aAudio == nullptr)
 			continue;
 
 		mSourceSounds[theSfxID] = aAudio;
-		const Sint64 aDurationMs = MIX_AudioFramesToMS(aAudio, MIX_GetAudioDuration(aAudio));
+		const Sint64 aFrames = MIX_GetAudioDuration(aAudio);
+		const Sint64 aDurationMs = MIX_AudioFramesToMS(aAudio, aFrames);
 		mSourceDurationMs[theSfxID] = aDurationMs > 0 ? static_cast<int>(aDurationMs) : 0;
+#ifdef PVZP_LOW_MEMORY
+		size_t aDecodedBytes = 0;
+		SDL_AudioSpec aDecodedSpec{};
+		if (aFrames > 0 && MIX_GetAudioFormat(aAudio, &aDecodedSpec))
+			aDecodedBytes = static_cast<size_t>(aFrames) * aDecodedSpec.channels * SDL_AUDIO_BYTESIZE(aDecodedSpec.format);
+		mSourceDecodedBytes[theSfxID] = aDecodedBytes;
+		mTotalDecodedBytes += aDecodedBytes;
+		mSourceLastUsed[theSfxID] = ++mAudioUseCounter;
+		EvictAudioCache(theSfxID);
+#endif
 		return true;
 	}
 
 	return false;
 }
+
+bool SDLSoundManager::AttachAudio(intptr_t theSfxID, MIX_Track* theTrack, int& theDurationMs)
+{
+	if (theSfxID < 0 || theSfxID >= MAX_SOURCE_SOUNDS || theTrack == nullptr)
+		return false;
+
+#ifdef PVZP_LOW_MEMORY
+	std::scoped_lock aLock(mAudioSourceMutex);
+	if (mSourceSounds[theSfxID] == nullptr)
+	{
+		if (mSourceFileNames[theSfxID].empty() || !DecodeSound(theSfxID, mSourceFileNames[theSfxID]))
+			return false;
+	}
+	mSourceLastUsed[theSfxID] = ++mAudioUseCounter;
+#endif
+	MIX_Audio* aAudio = mSourceSounds[theSfxID].load();
+	if (aAudio == nullptr)
+		return false;
+
+	theDurationMs = mSourceDurationMs[theSfxID].load();
+	return MIX_SetTrackAudio(theTrack, aAudio);
+}
+
+#ifdef PVZP_LOW_MEMORY
+void SDLSoundManager::ReleaseDecodedAudio(intptr_t theSfxID)
+{
+	mTotalDecodedBytes -= mSourceDecodedBytes[theSfxID];
+	mSourceDecodedBytes[theSfxID] = 0;
+	mSourceLastUsed[theSfxID] = 0;
+	MIX_DestroyAudio(mSourceSounds[theSfxID].exchange(nullptr));
+	mSourceDurationMs[theSfxID] = 0;
+}
+
+void SDLSoundManager::EvictAudioCache(intptr_t theKeepSfxID)
+{
+	while (mTotalDecodedBytes > LOW_MEMORY_AUDIO_CACHE_BUDGET)
+	{
+		intptr_t aOldestID = -1;
+		uint64_t aOldestTick = UINT64_MAX;
+		for (intptr_t i = 0; i < MAX_SOURCE_SOUNDS; i++)
+		{
+			if (i != theKeepSfxID && mSourceLastUsed[i] > 0 && mSourceLastUsed[i] < aOldestTick)
+			{
+				aOldestTick = mSourceLastUsed[i];
+				aOldestID = i;
+			}
+		}
+		if (aOldestID < 0)
+			break;
+
+		ReleaseDecodedAudio(aOldestID);
+	}
+}
+#endif
+
+#ifdef PVZP_LOW_MEMORY
+bool SDLSoundManager::LoadSoundImpl(intptr_t theSfxID, const std::string& theFilename)
+{
+	ReleaseDecodedAudio(theSfxID);
+	mSourceFileNames[theSfxID] = theFilename;
+	if (!Initialized())
+		return true;
+
+	static constexpr const char* aFormats[] = { ".wav", ".mp3", ".ogg", ".au" };
+	for (const char* aFormat : aFormats)
+	{
+		if (auto aFile = OpenPakFile((theFilename + aFormat).c_str(), "rb"))
+			return true;
+	}
+	mSourceFileNames[theSfxID].clear();
+	return false;
+}
+#endif
 
 bool SDLSoundManager::LoadSound(intptr_t theSfxID, const std::string& theFilename)
 {
 	if (theSfxID < 0 || theSfxID >= MAX_SOURCE_SOUNDS)
 		return false;
 
+#ifdef PVZP_LOW_MEMORY
+	std::scoped_lock aLock(mAudioSourceMutex);
+	return LoadSoundImpl(theSfxID, theFilename);
+#else
 	ReleaseSound(theSfxID);
 	mSourceFileNames[theSfxID] = theFilename;
 	if (!Initialized())
 		return true;
-
-#ifdef LOW_MEMORY
-	static constexpr const char* aFormats[] = { ".wav", ".mp3", ".ogg", ".au" };
-	for (const char* aFormat : aFormats)
-	{
-		if (PFILE* fp = p_fopen((theFilename + aFormat).c_str(), "rb"))
-		{
-			p_fclose(fp);
-			return true;
-		}
-	}
-	mSourceFileNames[theSfxID].clear();
-	return false;
-#else
 	return DecodeSound(theSfxID, theFilename);
 #endif
 }
 
 intptr_t SDLSoundManager::LoadSound(const std::string& theFilename)
 {
+#ifdef PVZP_LOW_MEMORY
+	std::scoped_lock aLock(mAudioSourceMutex);
+#endif
 	for (intptr_t i = 0; i < MAX_SOURCE_SOUNDS; i++)
 		if (mSourceFileNames[i] == theFilename)
 			return i;
 
 	for (intptr_t i = MAX_SOURCE_SOUNDS - 1; i >= 0; i--)
 	{
-#ifdef LOW_MEMORY
+#ifdef PVZP_LOW_MEMORY
 		if (mSourceSounds[i] == nullptr && mSourceFileNames[i].empty())
+		{
+			if (!LoadSoundImpl(i, theFilename))
+				return -1;
+			return i;
+		}
 #else
 		if (mSourceSounds[i] == nullptr)
-#endif
 		{
 			if (!LoadSound(i, theFilename))
 				return -1;
 			return i;
 		}
+#endif
 	}
 
 	return -1;
@@ -168,8 +250,13 @@ void SDLSoundManager::ReleaseSound(intptr_t theSfxID)
 	if (theSfxID < 0 || theSfxID >= MAX_SOURCE_SOUNDS)
 		return;
 
+#ifdef PVZP_LOW_MEMORY
+	std::scoped_lock aLock(mAudioSourceMutex);
+	ReleaseDecodedAudio(theSfxID);
+#else
 	MIX_DestroyAudio(mSourceSounds[theSfxID].exchange(nullptr));
 	mSourceDurationMs[theSfxID] = 0;
+#endif
 	mSourceFileNames[theSfxID].clear();
 }
 
@@ -206,18 +293,18 @@ SoundInstance* SDLSoundManager::GetSoundInstance(intptr_t theSfxID)
 	if (aFreeChannel < 0)
 		return nullptr;
 
-	if (mSourceSounds[theSfxID] == nullptr)
+#ifdef PVZP_LOW_MEMORY
 	{
-#ifdef LOW_MEMORY
-		if (mSourceFileNames[theSfxID].empty() || !DecodeSound(theSfxID, mSourceFileNames[theSfxID]))
+		std::scoped_lock aLock(mAudioSourceMutex);
+		if (mSourceFileNames[theSfxID].empty())
 			return nullptr;
+	}
 #else
+	if (mSourceSounds[theSfxID] == nullptr)
 		return nullptr;
 #endif
-	}
 
-	mPlayingSounds[aFreeChannel] = std::make_unique<SDLSoundInstance>(
-		this, mSourceSounds[theSfxID].load(), mSourceDurationMs[theSfxID].load());
+	mPlayingSounds[aFreeChannel] = std::make_unique<SDLSoundInstance>(this, theSfxID);
 	mPlayingSounds[aFreeChannel]->SetBasePan(mBasePans[theSfxID]);
 	mPlayingSounds[aFreeChannel]->SetBaseVolume(mBaseVolumes[theSfxID]);
 	return mPlayingSounds[aFreeChannel].get();
@@ -225,10 +312,17 @@ SoundInstance* SDLSoundManager::GetSoundInstance(intptr_t theSfxID)
 
 void SDLSoundManager::ReleaseSounds()
 {
+#ifdef PVZP_LOW_MEMORY
+	std::scoped_lock aLock(mAudioSourceMutex);
+#endif
 	for (int i = 0; i < MAX_SOURCE_SOUNDS; i++)
 	{
+#ifdef PVZP_LOW_MEMORY
+		ReleaseDecodedAudio(i);
+#else
 		MIX_DestroyAudio(mSourceSounds[i].exchange(nullptr));
 		mSourceDurationMs[i] = 0;
+#endif
 		mSourceFileNames[i].clear();
 	}
 }
@@ -269,9 +363,12 @@ void SDLSoundManager::StopAllSounds()
 
 intptr_t SDLSoundManager::GetFreeSoundId()
 {
+#ifdef PVZP_LOW_MEMORY
+	std::scoped_lock aLock(mAudioSourceMutex);
+#endif
 	for (intptr_t i = 0; i < MAX_SOURCE_SOUNDS; i++)
 	{
-#ifdef LOW_MEMORY
+#ifdef PVZP_LOW_MEMORY
 		if (mSourceSounds[i] == nullptr && mSourceFileNames[i].empty())
 #else
 		if (mSourceSounds[i] == nullptr)

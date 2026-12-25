@@ -22,8 +22,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __MUSICINTERFACE_H__
-#define __MUSICINTERFACE_H__
+#ifndef PVZP_SEXYAPPFRAMEWORK_SOUND_MUSICINTERFACE_H
+#define PVZP_SEXYAPPFRAMEWORK_SOUND_MUSICINTERFACE_H
 
 #include "Common.h"
 
@@ -60,10 +60,11 @@ public:
 	virtual void			Update() = 0;
 
 	virtual bool			LoadMusicFromMemory(int, const void*, size_t, std::string_view) { return false; }
+	virtual bool			IsLoaded(int) { return false; }
 	virtual int				GetMusicOrder(int) { return -1; }
 	virtual bool			JumpToOrder(int, int) { return false; }
 	virtual bool			SetChannelVolume(int, int, double) { return false; }
 };
 }
 
-#endif //__MUSICINTERFACE_H__
+#endif //PVZP_SEXYAPPFRAMEWORK_SOUND_MUSICINTERFACE_H

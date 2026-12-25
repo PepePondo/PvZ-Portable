@@ -25,9 +25,9 @@
 #include "WidgetManager.h"
 #include "Widget.h"
 #include "graphics/Graphics.h"
+#include "graphics/MemoryImage.h"
 #include "graphics/Image.h"
 #include "misc/KeyCodes.h"
-#include "graphics/GLImage.h"
 #include "SexyAppBase.h"
 #include "misc/PerfTimer.h"
 #include "misc/Debug.h"
@@ -171,8 +171,8 @@ void WidgetManager::FlushDeferredOverlayWidgets(int theMaxPriority)
 					Graphics g(*mCurG);
 					g.Translate(-mMouseDestRect.mX, -mMouseDestRect.mY);
 					g.Translate(aWidget->mX, aWidget->mY);
-					g.SetFastStretch(!g.Is3D());
-					g.SetLinearBlend(g.Is3D());
+					g.SetFastStretch(!g.IsScreenTarget());
+					g.SetLinearBlend(g.IsScreenTarget());
 
 					aWidget->DrawOverlay(&g, aPriority);
 					mDeferredOverlayWidgets[i].first = nullptr;
@@ -199,7 +199,7 @@ void WidgetManager::FlushDeferredOverlayWidgets(int theMaxPriority)
 	}
 }
 
-void WidgetManager::DoMouseUps(Widget* theWidget, ulong theDownCode)
+void WidgetManager::DoMouseUps(Widget* theWidget, int theDownCode)
 {
 	int aClickCountTable[3] = { 1,-1, 3 };
 	for (int i = 0; i < 3; i++)
@@ -493,17 +493,6 @@ bool WidgetManager::UpdateFrame()
 	mLastWMUpdateCount = mUpdateCnt;
 	UpdateAll(&aModalFlags);
 
-	return mDirty;
-}
-
-bool WidgetManager::UpdateFrameF(float theFrac)
-{
-	SEXY_AUTO_PERF("WidgetManager::UpdateFrame");
-
-	ModalFlags aModalFlags;
-	InitModalFlags(&aModalFlags);
-
-	UpdateFAll(&aModalFlags, theFrac);
 	return mDirty;
 }
 

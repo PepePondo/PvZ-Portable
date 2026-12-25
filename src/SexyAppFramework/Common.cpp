@@ -23,31 +23,18 @@
  */
 
 #include "Common.h"
+#include "misc/Log.h"
+#include "FileSystem.h"
 #include "misc/MTRand.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
-#include <filesystem>
-#include <chrono>
 #include <fstream>
 #include <mutex>
 #include <SDL3/SDL.h>
 
-#include "misc/PerfTimer.h"
-
 bool Sexy::gDebug = false;
 static Sexy::MTRand gMTRand;
-namespace Sexy
-{
-	std::filesystem::path gAppDataFolder;
-	std::filesystem::path gResourceFolder;
-	std::string gResourceFolderStr; // Cached string to avoid repeated conversions
-}
-
-static inline char ToLowerAscii(char c)
-{
-	return (char)std::tolower((unsigned char)c);
-}
 
 static inline bool IsUnicodeSpace(char32_t theChar)
 {
@@ -70,6 +57,7 @@ static std::mutex gLogFileSinkMutex;
 
 void Sexy::RegisterLogFileSink(std::string_view thePath)
 {
+	InvalidateFileCache();
 	gLogFileSink.open(PathFromU8(thePath), std::ios::app | std::ios::binary);
 	if (!gLogFileSink)
 		LogErrorLn("Failed to open log file '{}'", thePath);
@@ -101,7 +89,7 @@ int Sexy::Rand()
 
 int Sexy::Rand(int range)
 {
-	return gMTRand.Next((unsigned long)range);
+	return gMTRand.Next(static_cast<uint32_t>(range));
 }
 
 float Sexy::Rand(float range)
@@ -109,40 +97,9 @@ float Sexy::Rand(float range)
 	return gMTRand.Next(range);
 }
 
-void Sexy::SRand(ulong theSeed)
+void Sexy::SRand(uint32_t theSeed)
 {
 	gMTRand.SRand(theSeed);
-}
-
-std::string Sexy::GetAppDataFolder()
-{
-	return PathToU8(Sexy::gAppDataFolder);
-}
-
-void Sexy::SetAppDataFolder(std::string_view thePath)
-{
-	Sexy::gAppDataFolder = PathFromU8(thePath);
-}
-
-std::string Sexy::GetAppDataPath(std::string_view theRelativePath)
-{
-	return PathToU8(Sexy::gAppDataFolder / PathFromU8(theRelativePath));
-}
-
-const std::string& Sexy::GetResourceFolder()
-{
-	return Sexy::gResourceFolderStr;
-}
-
-void Sexy::SetResourceFolder(std::string_view thePath)
-{
-	Sexy::gResourceFolder = PathFromU8(thePath);
-	Sexy::gResourceFolderStr = PathToU8(Sexy::gResourceFolder);
-}
-
-std::string Sexy::GetResourcePath(std::string_view theRelativePath)
-{
-	return PathToU8(Sexy::gResourceFolder / PathFromU8(theRelativePath));
 }
 
 std::string Sexy::StringToUpper(std::string_view theString)
@@ -260,133 +217,6 @@ std::string Sexy::CommaSeperate(int theValue)
 		aCurString = '-' + aCurString;
 
 	return aCurString;
-}
-
-std::string Sexy::GetCurDir()
-{
-	std::error_code ec;
-	std::filesystem::path cur = std::filesystem::current_path(ec);
-	if (ec)
-		return std::string();
-	return PathToU8(cur);
-}
-
-std::string Sexy::GetFullPath(std::string_view theRelPath)
-{
-	return GetPathFrom(theRelPath, GetCurDir());
-}
-
-std::string Sexy::GetPathFrom(std::string_view theRelPath, std::string_view theDir)
-{
-	std::filesystem::path relPath = PathFromU8(theRelPath);
-	if (IsPathRooted(theRelPath))
-		return PathToU8(relPath.lexically_normal());
-
-	std::filesystem::path baseDir;
-	if (!theDir.empty())
-		baseDir = PathFromU8(theDir);
-	else
-	{
-		std::error_code ec;
-		baseDir = std::filesystem::current_path(ec);
-		if (ec)
-			return PathToU8(relPath.lexically_normal());
-	}
-
-	return PathToU8((baseDir / relPath).lexically_normal());
-}
-
-bool Sexy::IsPathRooted(std::string_view thePath)
-{
-	if (thePath.empty())
-		return false;
-
-	const std::filesystem::path aPath = PathFromU8(thePath);
-	if (aPath.has_root_path())
-		return true;
-
-#if defined(__SWITCH__)
-	const size_t aColonPos = thePath.find(':');
-	if (aColonPos == std::string_view::npos || aColonPos == 0 || aColonPos + 1 >= thePath.size())
-		return false;
-
-	const char aSeparator = thePath[aColonPos + 1];
-	if (aSeparator != '/' && aSeparator != '\\')
-		return false;
-
-	for (size_t i = 0; i < aColonPos; i++)
-	{
-		const unsigned char aChar = static_cast<unsigned char>(thePath[i]);
-		if (!std::isalnum(aChar) && aChar != '_')
-			return false;
-	}
-
-	return true;
-#endif
-
-	return false;
-}
-
-bool Sexy::AllowAllAccess(std::string_view theFileName)
-{
-	return false;
-}
-
-bool Sexy::Deltree(std::string_view thePath)
-{
-	std::error_code ec;
-	std::filesystem::path path = PathFromU8(thePath);
-	if (!std::filesystem::exists(path, ec))
-		return false;
-
-	std::filesystem::remove_all(path, ec);
-	return !ec;
-}
-
-bool Sexy::FileExists(std::string_view theFileName)
-{
-	std::error_code ec;
-	return std::filesystem::exists(PathFromU8(theFileName), ec);
-}
-
-void Sexy::MkDir(std::string_view theDir)
-{
-	std::error_code ec;
-	std::filesystem::create_directories(PathFromU8(theDir), ec);
-}
-
-std::string Sexy::GetFileName(std::string_view thePath, bool noExtension)
-{
-	std::filesystem::path path = PathFromU8(thePath);
-	if (!path.has_filename())
-		return "";
-
-	if (noExtension)
-		return PathToU8(path.stem());
-
-	return PathToU8(path.filename());
-}
-
-std::string Sexy::GetFileDir(std::string_view thePath, bool withSlash)
-{
-	std::filesystem::path path = PathFromU8(thePath);
-	std::filesystem::path parent = path.parent_path();
-	if (parent.empty())
-		return "";
-
-	std::string result = PathToU8(parent);
-	if (withSlash && !result.empty())
-		result += '/';
-
-	return result;
-}
-
-std::string Sexy::RemoveTrailingSlash(std::string_view theDirectory)
-{
-	if (theDirectory.empty())
-		return std::string(theDirectory);
-
-	return PathToU8(PathFromU8(theDirectory).lexically_normal());
 }
 
 std::string Sexy::Evaluate(std::string_view theString, const DefinesMap& theDefinesMap)
@@ -524,77 +354,4 @@ std::string Sexy::Upper(std::string_view _data)
 std::string Sexy::Lower(std::string_view _data)
 {
 	return StringToLower(_data);
-}
-
-int Sexy::StrFindNoCase(const char *theStr, const char *theFind)
-{
-	int p1, p2;
-	int cp = 0;
-	const int len1 = (int)strlen(theStr);
-	const int len2 = (int)strlen(theFind);
-	while (cp < len1)
-	{
-		p1 = cp;
-		p2 = 0;
-		while (p1 < len1 && p2 < len2)
-		{
-			if (ToLowerAscii(theStr[p1]) != ToLowerAscii(theFind[p2]))
-				break;
-
-			p1++; p2++;
-		}
-		if(p2==len2)
-			return p1-len2;
-
-		cp++;
-	}
-
-	return -1;
-}
-
-bool Sexy::StrPrefixNoCase(const char *theStr, const char *thePrefix, int maxLength)
-{
-	int i;
-	char c1 = 0, c2 = 0;
-	for (i=0; i<maxLength; i++)
-	{
-		c1 = ToLowerAscii(*theStr++);
-		c2 = ToLowerAscii(*thePrefix++);
-
-		if (c1==0 || c2==0)
-			break;
-
-		if (c1!=c2)
-			return false;
-	}
-
-	return c2==0 || i==maxLength;
-}
-
-void Sexy::SMemR(void*& _Src, void* _Dst, size_t _Size)
-{
-	memcpy(_Dst, _Src, _Size);
-	_Src = (void*)((uintptr_t)_Src + _Size);
-}
-
-void Sexy::SMemRStr(void*& _Src, std::string& theString)
-{
-	size_t aStrLen;
-	SMemR(_Src, &aStrLen, sizeof(aStrLen));
-	theString.resize(aStrLen);
-	if (aStrLen > 0)
-		SMemR(_Src, &theString[0], aStrLen);
-}
-
-void Sexy::SMemW(void*& _Dst, const void* _Src, size_t _Size)
-{
-	memcpy(_Dst, _Src, _Size);
-	_Dst = (void*)((uintptr_t)_Dst + _Size);
-}
-
-void Sexy::SMemWStr(void*& _Dst, std::string_view theString)
-{
-	size_t aStrLen = theString.size();
-	SMemW(_Dst, &aStrLen, sizeof(aStrLen));
-	SMemW(_Dst, theString.data(), aStrLen);
 }

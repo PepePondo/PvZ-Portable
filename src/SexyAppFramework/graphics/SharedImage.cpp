@@ -23,7 +23,7 @@
  */
 
 #include "SharedImage.h"
-#include "graphics/GLImage.h"
+#include "graphics/MemoryImage.h"
 #include "SexyAppBase.h"
 
 using namespace Sexy;
@@ -70,6 +70,7 @@ void SharedImageRef::Release()
 	if (mOwnsUnshared)
 		delete mUnsharedImage;
 	mUnsharedImage = nullptr;
+	mOwnsUnshared = false;
 	if (mSharedImage != nullptr)
 	{
 		if (--mSharedImage->mRefCount == 0)
@@ -80,23 +81,34 @@ void SharedImageRef::Release()
 
 SharedImageRef& SharedImageRef::operator=(const SharedImageRef& theSharedImageRef)
 {
+	if (this == &theSharedImageRef)
+		return *this;
+
 	Release();
 	mSharedImage = theSharedImageRef.mSharedImage;
 	if (mSharedImage != nullptr)
 		mSharedImage->mRefCount++;
+	mUnsharedImage = theSharedImageRef.mUnsharedImage;
 	return *this;
 }
 
 SharedImageRef&	SharedImageRef::operator=(SharedImage* theSharedImage)
 {
+	if (mSharedImage == theSharedImage && mUnsharedImage == nullptr)
+		return *this;
+
 	Release();
 	mSharedImage = theSharedImage;
-	mSharedImage->mRefCount++;
+	if (mSharedImage != nullptr)
+		mSharedImage->mRefCount++;
 	return *this;
 }
 
 SharedImageRef& SharedImageRef::operator=(MemoryImage* theUnsharedImage)
 {
+	if (mUnsharedImage == theUnsharedImage && mSharedImage == nullptr)
+		return *this;
+
 	Release();
 	mUnsharedImage = theUnsharedImage;
 	return *this;
@@ -117,13 +129,7 @@ SharedImageRef::operator MemoryImage*()
 {
 	if (mUnsharedImage != nullptr)
 		return mUnsharedImage;
-	else
-		return (GLImage*) *this;
-}
-
-SharedImageRef::operator GLImage*()
-{
-	if (mSharedImage != nullptr)
+	else if (mSharedImage != nullptr)
 		return mSharedImage->mImage;
 	else
 		return nullptr;

@@ -27,7 +27,7 @@
 
 						// TODO: To avoid rounding problems for fully opaque pixels use (a+1) instead of a in the code below since we are dividing by 256
 						*(aDestPixels++) = (aNewDestAlpha << 24) |
-#ifdef OPTIMIZE_SOFTWARE_DRAWING
+#ifdef PVZP_OPTIMIZE_SOFTWARE_DRAWING
 							((((dest & 0xFF00FF) * oma >> 8) + ((src & 0xFF00FF) * a >> 8)) & 0xFF00FF) |
 							((((dest & 0x00FF00) * oma >> 8) + ((src & 0x00FF00) * a >> 8)) & 0x00FF00);
 #else
@@ -51,7 +51,7 @@
 			int cg = theColor.mGreen;
 			int cb = theColor.mBlue;
 
-#ifdef OPTIMIZE_SOFTWARE_DRAWING
+#ifdef PVZP_OPTIMIZE_SOFTWARE_DRAWING
 			bool performNormalBlit = true;
 			if (cr == cg && cg == cb)
 			{
@@ -116,9 +116,9 @@
 							int oma = 256 - a;
 
 							*(aDestPixels++) = (aNewDestAlpha << 24) |
-								((((dest & 0x0000FF) * oma) >> 8) + (((src & 0x0000FF) * a * cb) >> 16) & 0x0000FF) |
-								((((dest & 0x00FF00) * oma) >> 8) + (((src & 0x00FF00) * a * cg) >> 16) & 0x00FF00) |
-								((((dest & 0xFF0000) * oma) >> 8) + (((((src & 0xFF0000) * a) >> 8) * cr) >> 8) & 0xFF0000);
+								(((((dest & 0x0000FF) * oma) >> 8) + (((src & 0x0000FF) * a * cb) >> 16)) & 0x0000FF) |
+								(((((dest & 0x00FF00) * oma) >> 8) + (((src & 0x00FF00) * a * cg) >> 16)) & 0x00FF00) |
+								(((((dest & 0xFF0000) * oma) >> 8) + (((((src & 0xFF0000) * a) >> 8) * cr) >> 8)) & 0xFF0000);
 						}
 						else
 							aDestPixels++;
@@ -132,8 +132,8 @@
 	}
 	else
 	{
-		uchar* aSrcRLAlphaData = aSrcMemoryImage->GetRLAlphaData();
-		uchar* aRLAlphaDataRow = aSrcRLAlphaData + (theSrcRect.mY * theImage->mWidth) + theSrcRect.mX;
+		uint8_t* aSrcRLAlphaData = aSrcMemoryImage->GetRLAlphaData();
+		uint8_t* aRLAlphaDataRow = aSrcRLAlphaData + (theSrcRect.mY * theImage->mWidth) + theSrcRect.mX;
 
 		for (int y = 0; y < theSrcRect.mHeight; y++)
 		{
@@ -141,12 +141,12 @@
 
 			EACH_ROW;
 
-			uchar* aRLAlphaData = aRLAlphaDataRow;
+			uint8_t* aRLAlphaData = aRLAlphaDataRow;
 
 			for (int aSpanLeft = theSrcRect.mWidth; aSpanLeft > 0; )
 			{
 				uint32_t src = READ_SRC_COLOR;
-				uchar rl = *aRLAlphaData;
+				uint8_t rl = *aRLAlphaData;
 
 				if (rl > aSpanLeft)
 					rl = aSpanLeft;
@@ -165,7 +165,7 @@
 				}
 				else // Partially transparent
 				{
-#ifdef OPTIMIZE_SOFTWARE_DRAWING
+#ifdef PVZP_OPTIMIZE_SOFTWARE_DRAWING
 					int a = 256 - oma;
 
 					aSrcPtr++;

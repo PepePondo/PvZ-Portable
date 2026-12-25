@@ -19,11 +19,12 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __CURSOROBJECT_H__
-#define __CURSOROBJECT_H__
+#ifndef PVZP_LAWN_CURSOROBJECT_H
+#define PVZP_LAWN_CURSOROBJECT_H
 
 #include <cstdint>
 #include "GameObject.h"
+#include "../ConstEnums.h"
 
 class CursorObject : public GameObject
 {

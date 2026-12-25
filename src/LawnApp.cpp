@@ -23,9 +23,14 @@
 #include <cstdarg>
 #include <cstdio>
 #include <format>
+#include <SDL3/SDL.h>
 #include "LawnApp.h"
+#include "FileSystem.h"
 #include "Resources.h"
 #include "Lawn/LawnCommon.h"
+#include "misc/Log.h"
+#include "PvzpLib/PvzpLog.h"
+#include "misc/PerfTimer.h"
 #include "Lawn/Board.h"
 #include "Lawn/Plant.h"
 #include "Lawn/Zombie.h"
@@ -55,7 +60,6 @@
 #include "Lawn/Widget/GameSelector.h"
 #include "Lawn/Widget/CreditScreen.h"
 #include "PvzpLib/EffectSystem.h"
-#include "PvzpLib/FilterEffect.h"
 #include "graphics/Graphics.h"
 #include "PvzpLib/PvzpStringFile.h"
 #include "Lawn/Widget/AlmanacDialog.h"
@@ -69,6 +73,8 @@
 #include "widget/WidgetManager.h"
 #include "misc/ResourceManager.h"
 #include <algorithm>
+#include <memory>
+#include <iterator>
 
 #include "widget/Checkbox.h"
 #include "widget/Dialog.h"
@@ -130,7 +136,7 @@ LawnApp::LawnApp()
 	mHeight = BOARD_HEIGHT;
 	mFullscreenBits = 32;
 	mAppCounter = 0;
-	mAppRandSeed = time(0);
+	mAppRandSeed = static_cast<int>(time(nullptr));
 	mTrialType = TrialType::TRIALTYPE_NONE;
 	mDebugTrialLocked = false;
 	mMuteSoundsForCutscene = false;
@@ -214,7 +220,6 @@ LawnApp::~LawnApp()
 	mEffectSystem.reset();
 	mReanimatorCache.reset();
 
-	FilterEffectDisposeForApp();
 	PvzpParticleFreeDefinitions();
 	ReanimatorFreeDefinitions();
 	TrailFreeDefinitions();
@@ -302,7 +307,7 @@ void LawnApp::GotFocus()
 
 void LawnApp::LostFocus()
 {
-#if (defined(__ANDROID__) && !defined(__TERMUX__)) || defined(__IPHONEOS__)
+#if (defined(__ANDROID__) && !defined(__TERMUX__)) || defined(SDL_PLATFORM_IOS)
 	if (!mCheatKeys && CanPauseNow())
 	{
 		DoPauseDialog();
@@ -498,6 +503,7 @@ void LawnApp::KillCreditScreen()
 {
 	if (mCreditScreen)
 	{
+		mEffectSystem->EffectSystemFreeAll();
 		mWidgetManager->RemoveWidget(mCreditScreen.get());
 		SafeDeleteWidget(mCreditScreen.release());
 	}
@@ -1168,7 +1174,7 @@ void LawnApp::Init()
 		mAppRandSeed = mRandSeed; // demo sessions derive the app-level seed from the recorded one
 
 	Sexy::MkDir(Sexy::GetAppDataPath("userdata"));
-#ifdef PVZ_DEBUG
+#ifdef PVZP_DEBUG
 	Sexy::RegisterLogFileSink(Sexy::GetAppDataPath("userdata/") + "log.txt");
 	PvzpLogLn("Started {}", static_cast<uint64_t>(std::time(nullptr)));
 #endif
@@ -1180,7 +1186,7 @@ void LawnApp::Init()
 		return;
 	}
 
-	if (!PvzpLoadResources("Init"))
+	if (!mResourceManager->AcquireGroup("Init"))
 	{
 		return;
 	}
@@ -1209,7 +1215,7 @@ void LawnApp::Init()
 	mWidgetManager->AddWidget(mTitleScreen.get());
 	mWidgetManager->SetFocus(mTitleScreen.get());
 
-#ifdef PVZ_DEBUG
+#ifdef PVZP_DEBUG
 	int aDuration = mTimer.GetDuration();
 	PvzpLogLn("loading: 'profiles' {} ms", aDuration);
 #endif
@@ -1241,7 +1247,7 @@ void LawnApp::Init()
 	mDaisyCheck = std::make_unique<TypingCheck>("daisies");
 	mSukhbirCheck = std::make_unique<TypingCheck>("sukhbir");
 
-#ifdef PVZ_DEBUG
+#ifdef PVZP_DEBUG
 	aDuration = mTimer.GetDuration();
 	PvzpLogLn("loading: 'system' {} ms", aDuration);
 #endif
@@ -1251,7 +1257,7 @@ void LawnApp::Init()
 	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_LOADBAR_SPROUT, true);
 	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_LOADBAR_ZOMBIEHEAD, true);
 
-#ifdef PVZ_DEBUG
+#ifdef PVZP_DEBUG
 	aDuration = mTimer.GetDuration();
 	PvzpLogLn("loading: 'loaderbar' {} ms", aDuration);
 #endif
@@ -1280,7 +1286,7 @@ void LawnApp::HandleCmdLineParam(std::string_view theParamName, std::string_view
 {
 	if (theParamName == "-cheat")
 	{
-#ifdef PVZ_DEBUG
+#ifdef PVZP_DEBUG
 		mCheatKeys = true;
 		mDebugKeysEnabled = true;
 #endif
@@ -1497,17 +1503,17 @@ void LawnApp::CheckForGameEnd()
 
 void LawnApp::UpdatePlayTimeStats()
 {
-	static int aLastTime = -1;
+	static Uint64 aLastTime = UINT64_MAX;
 
-	int aTickCount = SDL_GetTicks();
-	int aSession = (aTickCount - aLastTime) / 1000;
+	Uint64 aTickCount = SDL_GetTicks();
+	int aSession = static_cast<int>((aTickCount - aLastTime) / 1000);
 
 	if (mPlayerInfo && !mPlayerInfo->mHasUsedCheatKeys && !mDebugKeysEnabled && mCheatKeys)
 	{
 		mPlayerInfo->mHasUsedCheatKeys = 1;
 	}
 
-	if (aLastTime == -1)
+	if (aLastTime == UINT64_MAX)
 	{
 		aLastTime = aTickCount;
 		return;
@@ -1555,7 +1561,7 @@ void LawnApp::UpdateFrames()
 		mBoard->ResetFPSStats();
 	}
 
-#ifdef PVZ_DEBUG
+#ifdef PVZP_DEBUG
 	UpdatePlayTimeStats();
 #endif
 
@@ -1634,7 +1640,7 @@ void LawnApp::LoadGroup(const char* theGroupName, int theGroupAveMsToLoad)
 
 void LawnApp::LoadingThreadProc()
 {
-	if (!PvzpLoadResources("LoaderBar"))
+	if (!mResourceManager->AcquireGroup("LoaderBar"))
 		return;
 
 	PvzpStringListLoad("Properties/LawnStrings.txt");
@@ -1684,16 +1690,16 @@ void LawnApp::LoadingThreadProc()
 	mZenGarden = std::make_unique<ZenGarden>();
 	mReanimatorCache = std::make_unique<ReanimatorCache>();
 	mReanimatorCache->ReanimatorCacheInitialize();
-	PvzpFoleyInitialize(gLawnFoleyParamArray, LENGTH(gLawnFoleyParamArray));
+	PvzpFoleyInitialize(gLawnFoleyParamArray, std::size(gLawnFoleyParamArray));
 
 	PvzpLogLn("loading '{}' {} ms", "stuff", static_cast<int>(aTimer.GetDuration()));
 	aTimer.Start();
 
-	TrailLoadDefinitions(gLawnTrailArray, LENGTH(gLawnTrailArray));
+	TrailLoadDefinitions(gLawnTrailArray, std::size(gLawnTrailArray));
 	PvzpLogLn("loading '{}' {} ms", "trail", static_cast<int>(aTimer.GetDuration()));
 	aTimer.Start();
 
-	PvzpParticleLoadDefinitions(gLawnParticleArray, LENGTH(gLawnParticleArray));
+	PvzpParticleLoadDefinitions(gLawnParticleArray, std::size(gLawnParticleArray));
 	//aDuration = max(aTimer.GetDuration(), 0.0);
 	aTimer.Start();
 
@@ -1721,6 +1727,7 @@ void LawnApp::FastLoad(GameMode theGameMode)
 
 void LawnApp::LoadingThreadCompleted()
 {
+	DiscardReloadableImageBits();
 }
 
 void LawnApp::LoadingCompleted()
@@ -1817,7 +1824,7 @@ void LawnApp::ButtonDepress(int theId)
 
 		case Dialogs::DIALOG_QUIT:
 			KillDialog(Dialogs::DIALOG_QUIT);
-#if !defined(__IPHONEOS__) // iOS apps must not quit or programmatically return to the Home screen.
+#if !defined(SDL_PLATFORM_IOS) // iOS apps must not quit or programmatically return to the Home screen.
 			CloseRequestAsync();
 #endif
 			return;
@@ -2226,6 +2233,7 @@ bool LawnApp::UpdateApp()
 
 void LawnApp::CloseRequestAsync()
 {
+	SexyAppBase::CloseRequestAsync();
 	mExitToTop = true;
 	mCloseRequest = true;
 }

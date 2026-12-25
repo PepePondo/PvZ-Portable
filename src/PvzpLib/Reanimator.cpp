@@ -20,6 +20,7 @@
  */
 
 #include "PvzpDebug.h"
+#include "PvzpLog.h"
 #include "PvzpCommon.h"
 #include "Definition.h"
 #include "Reanimator.h"
@@ -28,12 +29,15 @@
 #include "../LawnApp.h"
 #include "ReanimAtlas.h"
 #include "EffectSystem.h"
+#include "FilterEffect.h"
 #include "../GameConstants.h"
 #include "graphics/Font.h"
 #include "misc/PerfTimer.h"
 #include "graphics/MemoryImage.h"
 #include <algorithm>
 #include <format>
+#include <memory>
+#include "graphics/Graphics.h"
 
 constexpr const int NO_BASE_POSE = -2;
 
@@ -287,6 +291,8 @@ void ReanimationFreeDefinition(ReanimatorDefinition* theDefinition)
 
 	// free the definition
 	DefinitionFreeMap(&gReanimatorDefMap, theDefinition);
+	theDefinition->mTracks = { nullptr, 0 };
+	theDefinition->mFPS = 12.0f;
 }
 
 ReanimatorTrackInstance::ReanimatorTrackInstance()
@@ -369,12 +375,9 @@ void ReanimationCreateAtlas(ReanimatorDefinition* theDefinition, ReanimationType
 	theDefinition->mReanimAtlas = aAtlas;
 	aAtlas->ReanimAtlasCreate(theDefinition);
 
-#ifdef LOW_MEMORY
+#ifdef PVZP_LOW_MEMORY
 	for (ReanimAtlasImage& aImage : aAtlas->mImageArray)
-	{
-		if (!aImage.mOriginalImage->mFilePath.empty())
-			static_cast<MemoryImage*>(aImage.mOriginalImage)->mBits.reset();
-	}
+		static_cast<MemoryImage*>(aImage.mOriginalImage)->DiscardReloadableBits();
 #endif
 
 	int aDuration = std::max(aTimer.GetDuration(), 0.0);
@@ -510,7 +513,7 @@ void Reanimation::Update()
 			aTrack->mShakeY = RandRangeFloat(-aTrack->mShakeOverride, aTrack->mShakeOverride);
 		}
 
-		if (strncasecmp(mDefinition->mTracks.tracks[aTrackIndex].mName, "attacher__", 10) == 0)  // IsAttacher
+		if (Sexy::StrStartsWithIgnoreCase(mDefinition->mTracks.tracks[aTrackIndex].mName, "attacher__"))  // IsAttacher
 			UpdateAttacherTrack(aTrackIndex);
 
 		if (aTrack->mAttachmentID != AttachmentID::ATTACHMENTID_NULL)
@@ -609,7 +612,7 @@ void Reanimation::MatrixFromTransform(const ReanimatorTransform& theTransform, S
 	theMatrix.m22 = 1.0f;
 }
 
-void Reanimation::ReanimBltMatrix(Graphics* g, Image* theImage, SexyMatrix3& theTransform, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect)
+void Reanimation::ReanimBltMatrix(Graphics* g, Image* theImage, SexyMatrix3& theTransform, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect, ImageFilter theFilter)
 {
 	if (!gSexyAppBase->Is3DAccelerated() &&
 		TestBit(gReanimationParamArray[mReanimationType].mReanimParamFlags, static_cast<int>(ReanimFlags::REANIM_FAST_DRAW_IN_SW_MODE)) &&
@@ -640,7 +643,7 @@ void Reanimation::ReanimBltMatrix(Graphics* g, Image* theImage, SexyMatrix3& the
 		g->SetClipRect(aOldClipRect);
 	}
 	else
-		PvzpBltMatrix(g, theImage, theTransform, theClipRect, theColor, theDrawMode, theSrcRect);
+		PvzpBltMatrix(g, theImage, theTransform, theClipRect, theColor, theDrawMode, theSrcRect, theFilter);
 }
 
 bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, [[maybe_unused]] int theRenderGroup, PvzpTriangleGroup* theTriangleGroup, ReanimatorFrameTime* theFrameTime)
@@ -746,7 +749,7 @@ bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, [[maybe_unused]] int
 	}
 	else
 	{
-		if (strcasecmp(mDefinition->mTracks.tracks[theTrackIndex].mName, "fullscreen"))  // no image and no text, and not the fullscreen track
+		if (!Sexy::StrEqualsIgnoreCase(mDefinition->mTracks.tracks[theTrackIndex].mName, "fullscreen"))  // no image and no text, and not the fullscreen track
 			return false;  // nothing to draw
 		aFullScreen = true;  // a screen-sized rect is filled later
 	}
@@ -760,32 +763,23 @@ bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, [[maybe_unused]] int
 	SexyMatrix3Multiply(aMatrix, mOverlayMatrix, aMatrix);  // apply the overlay matrix
 	SexyMatrix3Translation(aMatrix, aTrackInstance->mShakeX + g->mTransX, aTrackInstance->mShakeY + g->mTransY);  // apply track shake and g's translation
 
+	const ImageFilter aFilter = ToImageFilter(mFilterEffect);
 	if (aAtlasImage != nullptr)  // atlas exists, the frame has an image, and no override is set
 	{
 		Rect aSrcRect(aAtlasImage->mX, aAtlasImage->mY, aAtlasImage->mWidth, aAtlasImage->mHeight);
 		aImage = mDefinition->mReanimAtlas->mMemoryImage.get();
-		if (mFilterEffect != FilterEffect::FILTER_EFFECT_NONE)
-		{
-			aImage = FilterEffectGetImage(aImage, mFilterEffect);
-		}
-		theTriangleGroup->AddTriangle(g, aImage, aMatrix, aClipRect, aColor, g->mDrawMode, aSrcRect);
+		theTriangleGroup->AddTriangle(g, aImage, aMatrix, aClipRect, aColor, g->mDrawMode, aSrcRect, aFilter);
 		if (mEnableExtraAdditiveDraw && !aTrackInstance->mIgnoreExtraAdditiveColor)
 		{
-			theTriangleGroup->AddTriangle(g, aImage, aMatrix, aClipRect, aExtraAdditiveColor, Graphics::DRAWMODE_ADDITIVE, aSrcRect);
+			theTriangleGroup->AddTriangle(g, aImage, aMatrix, aClipRect, aExtraAdditiveColor, Graphics::DRAWMODE_ADDITIVE, aSrcRect, aFilter);
 		}
 		if (mEnableExtraOverlayDraw)
 		{
-			theTriangleGroup->AddTriangle(
-				g, FilterEffectGetImage(aImage, FilterEffect::FILTER_EFFECT_WHITE), aMatrix, aClipRect, aExtraOverlayColor, Graphics::DRAWMODE_NORMAL, aSrcRect);
+			theTriangleGroup->AddTriangle(g, aImage, aMatrix, aClipRect, aExtraOverlayColor, Graphics::DRAWMODE_NORMAL, aSrcRect, ImageFilter::White);
 		}
 	}
 	else if (aImage != nullptr)
 	{
-		if (mFilterEffect != FilterEffect::FILTER_EFFECT_NONE)
-		{
-			aImage = FilterEffectGetImage(aImage, mFilterEffect);
-		}
-
 		while (aImageFrame >= aImage->mNumCols)
 		{
 			aImageFrame -= aImage->mNumCols;
@@ -793,15 +787,14 @@ bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, [[maybe_unused]] int
 
 		int aCelWidth = aImage->GetCelWidth();
 		Rect aSrcRect(aImageFrame * aCelWidth, 0, aCelWidth, aImage->GetCelHeight());
-		ReanimBltMatrix(g, aImage, aMatrix, aClipRect, aColor, g->mDrawMode, aSrcRect);
+		ReanimBltMatrix(g, aImage, aMatrix, aClipRect, aColor, g->mDrawMode, aSrcRect, aFilter);
 		if (mEnableExtraAdditiveDraw)
 		{
-			ReanimBltMatrix(g, aImage, aMatrix, aClipRect, aExtraAdditiveColor, Graphics::DRAWMODE_ADDITIVE, aSrcRect);
+			ReanimBltMatrix(g, aImage, aMatrix, aClipRect, aExtraAdditiveColor, Graphics::DRAWMODE_ADDITIVE, aSrcRect, aFilter);
 		}
 		if (mEnableExtraOverlayDraw)
 		{
-			Image* aOverlayImage = FilterEffectGetImage(aImage, FilterEffect::FILTER_EFFECT_WHITE);
-			ReanimBltMatrix(g, aOverlayImage, aMatrix, aClipRect, aExtraOverlayColor, Graphics::DRAWMODE_NORMAL, aSrcRect);
+			ReanimBltMatrix(g, aImage, aMatrix, aClipRect, aExtraOverlayColor, Graphics::DRAWMODE_NORMAL, aSrcRect, ImageFilter::White);
 		}
 	}
 	else if (aTransform.mFont != nullptr && *aTransform.mText != '\0')
@@ -964,7 +957,7 @@ void Reanimation::DrawAllRenderGroups(Graphics* g)
 int Reanimation::FindTrackIndex(const char* theTrackName)
 {
 	for (int aTrackIndex = 0; aTrackIndex < mDefinition->mTracks.count; aTrackIndex++)
-		if (strcasecmp(mDefinition->mTracks.tracks[aTrackIndex].mName, theTrackName) == 0)
+		if (Sexy::StrEqualsIgnoreCase(mDefinition->mTracks.tracks[aTrackIndex].mName, theTrackName))
 			return aTrackIndex;
 
 	PvzpLogLn("Can't find track '{}'", theTrackName);
@@ -1071,7 +1064,7 @@ void Reanimation::SetFramesForLayer(const char* theTrackName)
 bool Reanimation::TrackExists(const char* theTrackName)
 {
 	for (int aTrackIndex = 0; aTrackIndex < mDefinition->mTracks.count; aTrackIndex++)
-		if (strcasecmp(mDefinition->mTracks.tracks[aTrackIndex].mName, theTrackName) == 0)
+		if (Sexy::StrEqualsIgnoreCase(mDefinition->mTracks.tracks[aTrackIndex].mName, theTrackName))
 			return true;
 	return false;
 }
@@ -1186,6 +1179,7 @@ void ReanimatorEnsureDefinitionLoaded(ReanimationType theReanimType, bool theIsP
 		if (gSexyAppBase->mShutdown || LawnGetCloseRequest())  // abort preloading when the app is shutting down
 			return;
 	}
+#ifndef PVZP_LOW_MEMORY
 	else
 	{
 		if (LawnHasUsedCheatKeys())
@@ -1193,6 +1187,7 @@ void ReanimatorEnsureDefinitionLoaded(ReanimationType theReanimType, bool theIsP
 		else
 			PvzpLogLn("Non-cheater failed to preload '{}' on {}", aReanimParams->mReanimFileName, LawnGetCurrentLevelName());
 	}
+#endif
 
 	PerfTimer aTimer;
 	aTimer.Start();
@@ -1215,6 +1210,7 @@ void ReanimatorLoadDefinitions(const ReanimationParams* theReanimationParamArray
 	gReanimatorDefCount = theReanimationParamArraySize;
 	gReanimatorDefArray = std::make_unique<ReanimatorDefinition[]>(theReanimationParamArraySize);
 
+#ifndef PVZP_LOW_MEMORY
 	for (unsigned int i = 0; i < gReanimationParamArraySize; i++)
 	{
 		const ReanimationParams* aReanimationParams = &theReanimationParamArray[i];
@@ -1222,6 +1218,7 @@ void ReanimatorLoadDefinitions(const ReanimationParams* theReanimationParamArray
 		if (DefinitionIsCompiled(aReanimationParams->mReanimFileName))
 			ReanimatorEnsureDefinitionLoaded(aReanimationParams->mReanimationType, true);
 	}
+#endif
 }
 
 void ReanimatorFreeDefinitions()
@@ -1233,6 +1230,26 @@ void ReanimatorFreeDefinitions()
 	gReanimatorDefCount = 0;
 	gReanimationParamArray = nullptr;
 	gReanimationParamArraySize = 0;
+}
+
+void ReanimatorFreeUnusedDefinitions()
+{
+#ifdef PVZP_LOW_MEMORY
+	if (!gReanimatorDefArray || !gEffectSystem || !gEffectSystem->mReanimationHolder)
+		return;
+
+	std::vector<bool> aInUse(gReanimatorDefCount, false);
+	for (Reanimation* aReanim : gEffectSystem->mReanimationHolder->mReanimations)
+	{
+		const auto aType = static_cast<unsigned int>(aReanim->mReanimationType);
+		if (aType < gReanimatorDefCount)
+			aInUse[aType] = true;
+	}
+
+	for (unsigned int i = 0; i < gReanimatorDefCount; i++)
+		if (!aInUse[i] && gReanimatorDefArray[i].mTracks.tracks != nullptr)
+			ReanimationFreeDefinition(&gReanimatorDefArray[i]);
+#endif
 }
 
 float Reanimation::GetTrackVelocity(const char* theTrackName)
@@ -1261,14 +1278,14 @@ void Reanimation::ShowOnlyTrack(const char* theTrackName)
 {
 	for (int i = 0; i < mDefinition->mTracks.count; i++)
 	{
-		mTrackInstances[i].mRenderGroup = strcasecmp(mDefinition->mTracks.tracks[i].mName, theTrackName) == 0 ? RENDER_GROUP_NORMAL : RENDER_GROUP_HIDDEN;
+		mTrackInstances[i].mRenderGroup = Sexy::StrEqualsIgnoreCase(mDefinition->mTracks.tracks[i].mName, theTrackName) ? RENDER_GROUP_NORMAL : RENDER_GROUP_HIDDEN;
 	}
 }
 
 void Reanimation::AssignRenderGroupToTrack(const char* theTrackName, int theRenderGroup)
 {
 	for (int i = 0; i < mDefinition->mTracks.count; i++)
-		if (strcasecmp(mDefinition->mTracks.tracks[i].mName, theTrackName) == 0)
+		if (Sexy::StrEqualsIgnoreCase(mDefinition->mTracks.tracks[i].mName, theTrackName))
 		{
 			mTrackInstances[i].mRenderGroup = theRenderGroup;  // only the first exact match
 			return;
@@ -1277,11 +1294,10 @@ void Reanimation::AssignRenderGroupToTrack(const char* theTrackName, int theRend
 
 void Reanimation::AssignRenderGroupToPrefix(const char* theTrackName, int theRenderGroup)
 {
-	size_t aPrifixLength = strlen(theTrackName);
 	for (int i = 0; i < mDefinition->mTracks.count; i++)
 	{
 		const char* const aTrackName = mDefinition->mTracks.tracks[i].mName;
-		if (strlen(aTrackName) >= aPrifixLength && !strncasecmp(aTrackName, theTrackName, aPrifixLength))  // the name must be at least as long as the prefix
+		if (Sexy::StrStartsWithIgnoreCase(aTrackName, theTrackName))
 			mTrackInstances[i].mRenderGroup = theRenderGroup;
 	}
 }
@@ -1435,7 +1451,7 @@ void Reanimation::UpdateAttacherTrack(int theTrackIndex)
 		for (unsigned int i = 0; i < gReanimationParamArraySize; i++)  // find the reanim type for this file name
 		{
 			const ReanimationParams* aParams = &gReanimationParamArray[i];
-			if (strcasecmp(aReanimFileName.c_str(), aParams->mReanimFileName) == 0)
+			if (Sexy::StrEqualsIgnoreCase(aReanimFileName, aParams->mReanimFileName))
 			{
 				aReanimationType = aParams->mReanimationType;
 				break;

@@ -19,8 +19,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __TITLESCREEN_H__
-#define __TITLESCREEN_H__
+#ifndef PVZP_LAWN_WIDGET_TITLESCREEN_H
+#define PVZP_LAWN_WIDGET_TITLESCREEN_H
 
 #include <atomic>
 #include <memory>
@@ -40,7 +40,7 @@ enum TitleState
 
 namespace Sexy
 {
-	class HyperlinkWidget;
+class HyperlinkWidget;
 }
 
 class LawnApp;

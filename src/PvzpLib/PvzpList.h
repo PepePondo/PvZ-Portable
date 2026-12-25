@@ -19,8 +19,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __PVZPLIST_H__
-#define __PVZPLIST_H__
+#ifndef PVZP_PVZPLIB_PVZPLIST_H
+#define PVZP_PVZPLIB_PVZPLIST_H
 
 constexpr const int MAX_GLOBAL_ALLOCATORS = 128;
 
@@ -95,9 +95,12 @@ public:
 		if (mpAllocator == nullptr)
 			mpAllocator = FindGlobalAllocator(sizeof(PvzpListNode<T>));
 
-		PvzpListNode<T>* aNode = (PvzpListNode<T>*)mpAllocator->Calloc(sizeof(PvzpListNode<T>));
-		if (aNode)
-			aNode->mValue = theHead;
+		PvzpListNode<T>* aNode = static_cast<PvzpListNode<T>*>(mpAllocator->Calloc(sizeof(PvzpListNode<T>)));
+		PVZP_ASSERT(aNode != nullptr);
+		if (!aNode)
+			return;
+
+		aNode->mValue = theHead;
 		aNode->mNext = mHead;
 		aNode->mPrev = nullptr;
 		if (mHead)
@@ -113,9 +116,12 @@ public:
 		if (mpAllocator == nullptr)
 			mpAllocator = FindGlobalAllocator(sizeof(PvzpListNode<T>));
 
-		PvzpListNode<T>* aNode = (PvzpListNode<T>*)mpAllocator->Calloc(sizeof(PvzpListNode<T>));
-		if (aNode)
-			aNode->mValue = theTail;
+		PvzpListNode<T>* aNode = static_cast<PvzpListNode<T>*>(mpAllocator->Calloc(sizeof(PvzpListNode<T>)));
+		PVZP_ASSERT(aNode != nullptr);
+		if (!aNode)
+			return;
+
+		aNode->mValue = theTail;
 		aNode->mNext = nullptr;
 		aNode->mPrev = mTail;
 		if (mTail)

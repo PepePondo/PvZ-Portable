@@ -19,8 +19,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __ZENGARDEN_H__
-#define __ZENGARDEN_H__
+#ifndef PVZP_LAWN_ZENGARDEN_H
+#define PVZP_LAWN_ZENGARDEN_H
 
 #include "../ConstEnums.h"
 #include <vector>
@@ -40,7 +40,7 @@ class HitResult;
 class PottedPlant;
 namespace Sexy
 {
-	class Graphics;
+class Graphics;
 }
 using namespace Sexy;
 
@@ -59,7 +59,6 @@ public:
 	LawnApp*                mApp;
 	Board*                  mBoard;
 	GardenType              mGardenType;
-	std::vector<std::string> mLoadedResourceNames;
 	time_t                  mNowTime;       // cached per-frame
 	tm                      mNowTM;         // cached per-frame
 
@@ -76,7 +75,7 @@ public:
 	void                    MouseDownWithTool(int x, int y, CursorType theCursorType);
 	void                    MovePlant(Plant* thePlant, int theGridX, int theGridY);
 	void                    MouseDownWithMoneySign(Plant* thePlant);
-	Plant*                  PlacePottedPlant(intptr_t thePottedPlantIndex);
+	Plant*                  PlacePottedPlant(int32_t thePottedPlantIndex);
 	float                   PlantPottedDrawHeightOffset(SeedType theSeedType, float theScale);
 	static float            ZenPlantOffsetX(PottedPlant* thePottedPlant);
 	int                     GetPlantSellPrice(Plant* thePlant);
@@ -98,7 +97,7 @@ public:
 	PottedPlantNeed         GetPlantsNeed(PottedPlant* thePottedPlant);
 	void                    MouseDownWithFeedingTool(int x, int y, CursorType theCursorType);
 	void                    DrawPlantOverlay(Graphics* g, Plant* thePlant);
-	PottedPlant*            PottedPlantFromIndex(intptr_t thePottedPlantIndex);
+	PottedPlant*            PottedPlantFromIndex(int32_t thePottedPlantIndex);
 	bool                    WasPlantNeedFulfilledToday(PottedPlant* thePottedPlant);
 	void                    PottedPlantUpdate(Plant* thePlant);
 	void                    AddHappyEffect(Plant* thePlant);

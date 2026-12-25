@@ -18,6 +18,7 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
+#include <memory>
 
 #include "../Plant.h"
 #include "../Board.h"
@@ -46,13 +47,13 @@ AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowin
 	mAwardType = theAwardType;
 	mShowingAchievements = theShowingAchievements;
 
-	mLoadedResourceNames.push_back("DelayLoad_AwardScreen");
+	mResourceGroups.Acquire("DelayLoad_AwardScreen");
 
 	if (!theShowingAchievements) {
 		mShowingAchievements = false;
 	}
 	else {
-		mLoadedResourceNames.push_back("DelayLoad_ChallengeScreen");
+		mResourceGroups.Acquire("DelayLoad_ChallengeScreen");
 
 		for (int i = 0; i < MAX_ACHIEVEMENTS; i++) {
 			if (mApp->mPlayerInfo->mEarnedAchievements[i] && !mApp->mPlayerInfo->mShownAchievements[i]) {
@@ -60,7 +61,7 @@ AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowin
 
 				AchievementScreenItem aAchievementItem{};
 				aAchievementItem.mId = i;
-				aAchievementItem.mStartAnimTime = 100 * mAchievementItems.size() + 150;
+				aAchievementItem.mStartAnimTime = 100 * static_cast<int>(mAchievementItems.size()) + 150;
 				aAchievementItem.mEndAnimTime = aAchievementItem.mStartAnimTime + 100;
 				aAchievementItem.mStartY = 750;
 				aAchievementItem.mY = aAchievementItem.mStartY;
@@ -70,7 +71,7 @@ AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowin
 
 		if (!mAchievementItems.empty()) {
 			//int aDestY = 284 - ((76 * mAchievementItems.size()) >> 1);
-			int aDestY = 284 - ((76 * mAchievementItems.size()) / 2);
+			int aDestY = 284 - ((76 * static_cast<int>(mAchievementItems.size())) / 2);
 
 			for (size_t j = 0; j < mAchievementItems.size(); j++) {
 				mAchievementItems[j].mDestY = aDestY;
@@ -87,52 +88,49 @@ AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowin
 	int aLevel = mApp->mPlayerInfo->GetLevel();
 	if (mAwardType == AWARD_CREDITS_ZOMBIENOTE)
 	{
-		mLoadedResourceNames.push_back("DelayLoad_Background6");
-		mLoadedResourceNames.push_back("DelayLoad_ZombieNote");
-		mLoadedResourceNames.push_back("DelayLoad_Credits");
+		mResourceGroups.Acquire("DelayLoad_Background6");
+		mResourceGroups.Acquire("DelayLoad_ZombieNote");
+		mResourceGroups.Acquire("DelayLoad_Credits");
 	}
 	else if (mAwardType == AWARD_HELP_ZOMBIENOTE)
 	{
-		mLoadedResourceNames.push_back("DelayLoad_Background1");
-		mLoadedResourceNames.push_back("DelayLoad_ZombieNote");
-		mLoadedResourceNames.push_back("DelayLoad_ZombieNoteHelp");
+		mResourceGroups.Acquire("DelayLoad_Background1");
+		mResourceGroups.Acquire("DelayLoad_ZombieNote");
+		mResourceGroups.Acquire("DelayLoad_ZombieNoteHelp");
 	}
 	else if (mApp->IsAdventureMode())
 	{
 		if (aLevel == 10)
 		{
-			mLoadedResourceNames.push_back("DelayLoad_Background1");
-			mLoadedResourceNames.push_back("DelayLoad_ZombieNote");
-			mLoadedResourceNames.push_back("DelayLoad_ZombieNote1");
+			mResourceGroups.Acquire("DelayLoad_Background1");
+			mResourceGroups.Acquire("DelayLoad_ZombieNote");
+			mResourceGroups.Acquire("DelayLoad_ZombieNote1");
 		}
 		else if (aLevel == 20)
 		{
-			mLoadedResourceNames.push_back("DelayLoad_Background2");
-			mLoadedResourceNames.push_back("DelayLoad_ZombieNote");
-			mLoadedResourceNames.push_back("DelayLoad_ZombieNote2");
+			mResourceGroups.Acquire("DelayLoad_Background2");
+			mResourceGroups.Acquire("DelayLoad_ZombieNote");
+			mResourceGroups.Acquire("DelayLoad_ZombieNote2");
 		}
 		else if (aLevel == 30)
 		{
-			mLoadedResourceNames.push_back("DelayLoad_Background1");
-			mLoadedResourceNames.push_back("DelayLoad_ZombieNote");
-			mLoadedResourceNames.push_back("DelayLoad_ZombieNote3");
+			mResourceGroups.Acquire("DelayLoad_Background1");
+			mResourceGroups.Acquire("DelayLoad_ZombieNote");
+			mResourceGroups.Acquire("DelayLoad_ZombieNote3");
 		}
 		else if (aLevel == 40)
 		{
-			mLoadedResourceNames.push_back("DelayLoad_Background2");
-			mLoadedResourceNames.push_back("DelayLoad_ZombieNote");
-			mLoadedResourceNames.push_back("DelayLoad_ZombieNote4");
+			mResourceGroups.Acquire("DelayLoad_Background2");
+			mResourceGroups.Acquire("DelayLoad_ZombieNote");
+			mResourceGroups.Acquire("DelayLoad_ZombieNote4");
 		}
 		else if (aLevel == 50)
 		{
-			mLoadedResourceNames.push_back("DelayLoad_Background1");
-			mLoadedResourceNames.push_back("DelayLoad_ZombieNote");
-			mLoadedResourceNames.push_back("DelayLoad_ZombieFinalNote");
+			mResourceGroups.Acquire("DelayLoad_Background1");
+			mResourceGroups.Acquire("DelayLoad_ZombieNote");
+			mResourceGroups.Acquire("DelayLoad_ZombieFinalNote");
 		}
 	}
-
-	for (std::string& resource : mLoadedResourceNames)
-		PvzpLoadResources(resource.c_str());
 
 	mStartButton = std::make_unique<GameButton>(AwardScreen::AwardScreen_Start);
 	mStartButton->mButtonImage = Sexy::IMAGE_SEEDCHOOSER_BUTTON;

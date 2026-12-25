@@ -40,6 +40,7 @@
 #include "../PvzpLib/PvzpFoley.h"
 #include "Widget/SeedChooserScreen.h"
 #include "../PvzpLib/PvzpCommon.h"
+#include "../PvzpLib/PvzpLog.h"
 #include "../PvzpLib/Attachment.h"
 #include "../PvzpLib/Reanimator.h"
 #include "../PvzpLib/PvzpParticle.h"
@@ -49,6 +50,7 @@
 #include "widget/WidgetManager.h"
 #include <algorithm>
 #include <format>
+#include <memory>
 
 static const int	TimePanRightStart				= 1500;
 static const int	TimePanRightEnd					= 3500;
@@ -123,8 +125,6 @@ CutScene::CutScene()
 CutScene::~CutScene()
 {
 	mApp->mMuteSoundsForCutscene = false;
-
-	mApp->mResourceManager->ReleaseTrackedResources(mLoadedResourceNames);
 }
 
 void CutScene::PlaceAZombie(ZombieType theZombieType, int theGridX, int theGridY)
@@ -340,8 +340,6 @@ void CutScene::PreloadResources()
 	}
 	mPreloaded = true;
 
-	mLoadedResourceNames.clear();
-
 	PerfTimer aTimer;
 	aTimer.Start();
 
@@ -439,10 +437,10 @@ void CutScene::PreloadResources()
 	}
 	if (mApp->mGameMode == GameMode::GAMEMODE_UPSELL)
 	{
-		mLoadedResourceNames.push_back("DelayLoad_Background3");
-		mLoadedResourceNames.push_back("DelayLoad_Background4");
-		mLoadedResourceNames.push_back("DelayLoad_Background5");
-		mLoadedResourceNames.push_back("DelayLoad_ChallengeScreen");
+		mResourceGroups.Acquire("DelayLoad_Background3");
+		mResourceGroups.Acquire("DelayLoad_Background4");
+		mResourceGroups.Acquire("DelayLoad_Background5");
+		mResourceGroups.Acquire("DelayLoad_ChallengeScreen");
 		Zombie::PreloadZombieResources(ZombieType::ZOMBIE_NORMAL);
 		Zombie::PreloadZombieResources(ZombieType::ZOMBIE_TRAFFIC_CONE);
 		Zombie::PreloadZombieResources(ZombieType::ZOMBIE_PAIL);
@@ -473,8 +471,8 @@ void CutScene::PreloadResources()
 	}
 	if (mApp->mGameMode == GameMode::GAMEMODE_INTRO)
 	{
-		mLoadedResourceNames.push_back("DelayLoad_Background3");
-		mLoadedResourceNames.push_back("DelayLoad_Credits");
+		mResourceGroups.Acquire("DelayLoad_Background3");
+		mResourceGroups.Acquire("DelayLoad_Credits");
 		Zombie::PreloadZombieResources(ZombieType::ZOMBIE_NORMAL);
 		Zombie::PreloadZombieResources(ZombieType::ZOMBIE_TRAFFIC_CONE);
 		Zombie::PreloadZombieResources(ZombieType::ZOMBIE_PAIL);
@@ -488,9 +486,6 @@ void CutScene::PreloadResources()
 		Plant::PreloadPlantResources(SeedType::SEED_SPIKEWEED);
 		Plant::PreloadPlantResources(SeedType::SEED_TANGLEKELP);
 	}
-
-	for (std::string& resource : mLoadedResourceNames)
-		PvzpLoadResources(resource.c_str());
 
 	PlaceStreetZombies();
 
@@ -508,7 +503,6 @@ void CutScene::PlaceStreetZombies()
 		return;
 
 	// Count previewable zombies of each type in the wave list
-	// int aZombieValueTotal = 0;
 	int aTotalZombieCount = 0;
 	int aZombieTypeCount[ZombieType::NUM_ZOMBIE_TYPES] = { 0 };
 	PVZP_ASSERT(mBoard->mNumWaves <= MAX_ZOMBIE_WAVES);
@@ -522,9 +516,6 @@ void CutScene::PlaceStreetZombies()
 			{
 				break;
 			}
-
-			// aZombieValueTotal += GetZombieDefinition(aZombieType).mZombieValue;
-			// (void)aZombieValueTotal; // Unused
 
 			if (aZombieType == ZombieType::ZOMBIE_FLAG)
 			{
@@ -665,16 +656,6 @@ bool CutScene::CanGetSecondPacketUpgrade()
 
 	return
 		mApp->mPlayerInfo->mPurchases[StoreItem::STORE_ITEM_PACKET_UPGRADE] == 1 &&
-		mApp->mPlayerInfo->mCoins >= aCost &&
-		mApp->mPlayerInfo->mDidntPurchasePacketUpgrade < 2;
-}
-
-bool CutScene::CanGetPacketUpgrade(int theUpgradeIndex)
-{
-	int aCost = StoreScreen::GetItemCost(StoreItem::STORE_ITEM_PACKET_UPGRADE);
-
-	return
-		mApp->mPlayerInfo->mPurchases[StoreItem::STORE_ITEM_PACKET_UPGRADE] == theUpgradeIndex &&  // theUpgradeIndex is 0-based
 		mApp->mPlayerInfo->mCoins >= aCost &&
 		mApp->mPlayerInfo->mDidntPurchasePacketUpgrade < 2;
 }
@@ -1729,8 +1710,8 @@ int CutScene::ParseDelayTimeFromMessage()
 int CutScene::ParseTalkTimeFromMessage()
 {
 	std::string aCrazyDaveText = mApp->GetCrazyDaveText(mCrazyDaveLastTalkIndex);
-	int anIndex = aCrazyDaveText.find("{TIME_");
-	if (anIndex != -1)
+	size_t anIndex = aCrazyDaveText.find("{TIME_");
+	if (anIndex != std::string::npos)
 	{
 		std::string aTalkTimeStr = aCrazyDaveText.substr(anIndex + 6, aCrazyDaveText.find("}") - anIndex - 6);
 		mCrazyDaveCountDown = atoi(aTalkTimeStr.c_str());

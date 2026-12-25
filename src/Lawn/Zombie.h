@@ -19,12 +19,19 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __ZOMBIE_H__
-#define __ZOMBIE_H__
+#ifndef PVZP_LAWN_ZOMBIE_H
+#define PVZP_LAWN_ZOMBIE_H
 
 #include <cstdint>
 #include "GameObject.h"
 #include "../GameConstants.h"
+#include "../ConstEnums.h"
+#include "misc/Rect.h"
+
+namespace Sexy
+{
+class Image;
+}
 
 constexpr const int MAX_ZOMBIE_FOLLOWERS = 4;
 constexpr const int NUM_BOBSLED_FOLLOWERS = 3;

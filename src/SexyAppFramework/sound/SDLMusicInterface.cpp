@@ -23,6 +23,10 @@
 #include "SDLSoundManager.h"
 #include "paklib/PakInterface.h"
 #include <vector>
+#include <memory>
+#include <utility>
+#include <cstdint>
+#include <algorithm>
 
 using namespace Sexy;
 
@@ -58,7 +62,7 @@ static bool InsertMusic(MIX_Mixer* theMixer, int theSongId, SDLMusicInfo&& theMu
 
 static bool ReadMusicFile(const std::string& theFileName, std::vector<uint8_t>& theData)
 {
-	std::unique_ptr<PFILE, decltype(&p_fclose)> aFile(p_fopen(theFileName.c_str(), "rb"), &p_fclose);
+	auto aFile = OpenPakFile(theFileName.c_str(), "rb");
 	if (aFile == nullptr)
 		return false;
 
@@ -66,7 +70,7 @@ static bool ReadMusicFile(const std::string& theFileName, std::vector<uint8_t>& 
 	const size_t aSize = p_ftell(aFile.get());
 	p_fseek(aFile.get(), 0, SEEK_SET);
 	theData.resize(aSize);
-	return p_fread(theData.data(), 1, aSize, aFile.get()) == aSize;
+	return p_fread(theData.data(), 1, static_cast<int>(aSize), aFile.get()) == aSize;
 }
 
 SDLMusicInterface::SDLMusicInterface(SDLSoundManager* theSoundManager)
@@ -102,6 +106,12 @@ bool SDLMusicInterface::LoadMusic(int theSongId, const std::string& theFileName)
 	if (aMusicInfo.mAudio == nullptr)
 		return false;
 	return InsertMusic(mMixer, theSongId, std::move(aMusicInfo), mMusicMap, mGlobalVolume);
+}
+
+bool SDLMusicInterface::IsLoaded(int theSongId)
+{
+	std::scoped_lock anAutoCrit(mMusicMapMutex);
+	return mMusicMap.contains(theSongId);
 }
 
 bool SDLMusicInterface::LoadMusicFromMemory(int theSongId, const void* theData, size_t theSize, std::string_view theExtension)

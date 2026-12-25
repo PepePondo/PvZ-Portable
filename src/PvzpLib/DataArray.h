@@ -19,14 +19,13 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __DATAARRAY_H__
-#define __DATAARRAY_H__
+#ifndef PVZP_PVZPLIB_DATAARRAY_H
+#define PVZP_PVZPLIB_DATAARRAY_H
 
 #include <iterator>
 #include <memory>
 #include <new>
 #include "PvzpDebug.h"
-#include "PvzpCommon.h"
 
 enum
 {
@@ -119,10 +118,10 @@ public:
 	// The item address is resolved on dereference, so freeing it mid-loop is safe.
 	class Iterator
 	{
+	public:
 		const DataArray*	mArray;
 		unsigned int		mIndex;
 
-	public:
 		Iterator(const DataArray* theArray, unsigned int theIndex) : mArray(theArray), mIndex(theIndex) {}
 
 		T* operator*() const

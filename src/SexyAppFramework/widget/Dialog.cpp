@@ -22,6 +22,7 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
+#include <memory>
 #include "Common.h"
 #include "Dialog.h"
 #include "DialogButton.h"
@@ -31,6 +32,8 @@
 #include <emscripten.h>
 #endif
 #include "graphics/Font.h"
+#include "graphics/Graphics.h"
+#include "graphics/Image.h"
 
 using namespace Sexy;
 
@@ -421,10 +424,11 @@ int Dialog::WaitForResult(bool autoKill)
 			break;
 
 		// While still waiting, complete pending stages in one rAF to avoid FPS drops and input lag.
+		const uint32_t aStartTick = static_cast<uint32_t>(SDL_GetTicks());
 		while (isWaitingForResult() &&
 			(gSexyAppBase->mUpdateAppState != UPDATESTATE_PROCESS_DONE || gSexyAppBase->mHasPendingDraw))
 		{
-			if (!gSexyAppBase->UpdateAppStep(&updated))
+			if (!gSexyAppBase->UpdateAppStep(&updated) || gSexyAppBase->ShouldYieldWebFrame(aStartTick))
 				break;
 		}
 

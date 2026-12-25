@@ -22,10 +22,10 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cmath>
 
 #include "SexyAppBase.h"
 #include "graphics/GLInterface.h"
-#include "graphics/GLImage.h"
 #include "widget/WidgetManager.h"
 #include "misc/KeyCodes.h"
 
@@ -36,7 +36,7 @@ EM_JS(void, WasmStartSoftKeyboard, (), {
 	var input = document.getElementById('pvz-soft-keyboard');
 	if (!input) return;
 
-	if (!Module.wasmSoftKeyboardState) {
+	if (!input.wasmSoftKeyboardState) {
 		var state = {
 			active: false,
 			pendingChars: [],
@@ -115,10 +115,10 @@ EM_JS(void, WasmStartSoftKeyboard, (), {
 			}
 		});
 
-		Module.wasmSoftKeyboardState = state;
+		input.wasmSoftKeyboardState = state;
 	}
 
-	var state = Module.wasmSoftKeyboardState;
+	var state = input.wasmSoftKeyboardState;
 	state.active = true;
 	state.pendingChars.length = 0;
 	state.pendingKeys.length = 0;
@@ -134,18 +134,17 @@ EM_JS(void, WasmStartSoftKeyboard, (), {
 
 EM_JS(void, WasmStopSoftKeyboard, (), {
 	var input = document.getElementById('pvz-soft-keyboard');
-	var state = Module.wasmSoftKeyboardState;
+	if (!input) return;
+	var state = input.wasmSoftKeyboardState;
 	if (state) {
 		state.active = false;
 		state.pendingChars.length = 0;
 		state.pendingKeys.length = 0;
 		state.lastValue = "";
 	}
-	if (input) {
-		input.value = "";
-		if (typeof input.blur === 'function') {
-			input.blur();
-		}
+	input.value = "";
+	if (typeof input.blur === 'function') {
+		input.blur();
 	}
 	if (Module.canvas && typeof Module.canvas.focus === 'function') {
 		Module.canvas.focus();
@@ -153,19 +152,22 @@ EM_JS(void, WasmStopSoftKeyboard, (), {
 });
 
 EM_JS(int, WasmPopSoftKeyboardChar, (), {
-	var state = Module.wasmSoftKeyboardState;
+	var input = document.getElementById('pvz-soft-keyboard');
+	var state = input && input.wasmSoftKeyboardState;
 	if (!state || state.pendingChars.length === 0) return 0;
 	return state.pendingChars.shift();
 });
 
 EM_JS(int, WasmPopSoftKeyboardKey, (), {
-	var state = Module.wasmSoftKeyboardState;
+	var input = document.getElementById('pvz-soft-keyboard');
+	var state = input && input.wasmSoftKeyboardState;
 	if (!state || state.pendingKeys.length === 0) return 0;
 	return state.pendingKeys.shift();
 });
 
 EM_JS(int, WasmHasSoftKeyboardEvents, (), {
-	var state = Module.wasmSoftKeyboardState;
+	var input = document.getElementById('pvz-soft-keyboard');
+	var state = input && input.wasmSoftKeyboardState;
 	if (!state) return 0;
 	return (state.pendingChars.length + state.pendingKeys.length) > 0 ? 1 : 0;
 });
@@ -529,7 +531,7 @@ void SexyAppBase::SetTextInputRect(const Rect& theRect)
 	SDL_SetTextInputArea(mWindow.get(), &aRect, 0);
 }
 
-bool SexyAppBase::ProcessDeferredMessages(bool singleMessage)
+bool SexyAppBase::ProcessDeferredMessages()
 {
 #ifdef __EMSCRIPTEN__
 	if (!mPlayingDemoBuffer)
@@ -587,7 +589,7 @@ bool SexyAppBase::ProcessDeferredMessages(bool singleMessage)
 
 		if (mPlayingDemoBuffer)
 		{
-			// Input is replayed from the demo stream; only window-management events are handled
+			// Input is replayed from the demo stream; only viewer-side window and playback controls are handled
 			switch (event.type)
 			{
 				case SDL_EVENT_QUIT:
@@ -600,6 +602,66 @@ bool SexyAppBase::ProcessDeferredMessages(bool singleMessage)
 					mGLInterface->UpdateViewport();
 					mWidgetManager->Resize(mScreenBounds, mGLInterface->mPresentationRect);
 					mWidgetManager->MarkAllDirty();
+					mHasPendingDraw = true;
+					break;
+
+				case SDL_EVENT_WINDOW_EXPOSED:
+				case SDL_EVENT_WINDOW_RESTORED:
+					mWidgetManager->MarkAllDirty();
+					mHasPendingDraw = true;
+					break;
+
+				case SDL_EVENT_KEY_DOWN:
+					if (mAllowAltEnter &&
+						!event.key.repeat &&
+						(event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER) &&
+						(event.key.mod & SDL_KMOD_ALT))
+					{
+						mIsWindowed = IsFullscreen();
+						SetFullscreen(!mIsWindowed);
+						mHasPendingDraw = true;
+						break;
+					}
+					if (event.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))
+						break;
+
+					if (event.key.key == SDLK_PERIOD || event.key.key == SDLK_KP_PERIOD || event.key.key == SDLK_RIGHT)
+					{
+						if (mDemoPlayPaused)
+						{
+							mDemoStepCountdown = std::min(mDemoStepCountdown + 1, 100);
+							mHasPendingDraw = true;
+						}
+						break;
+					}
+					if (!event.key.repeat)
+					{
+						switch (event.key.key)
+						{
+							case SDLK_SPACE:
+								SetDemoPlayPaused(!mDemoPlayPaused);
+								break;
+							case SDLK_LEFTBRACKET:
+							case SDLK_MINUS:
+							case SDLK_KP_MINUS:
+								if (mDemoPlaySpeed == 0.0)
+									SetDemoPlaySpeed(1.0);
+								else if (const double aSpeed = mDemoPlaySpeed * 0.5; aSpeed > 0.0)
+									SetDemoPlaySpeed(aSpeed);
+								break;
+							case SDLK_RIGHTBRACKET:
+							case SDLK_EQUALS:
+							case SDLK_PLUS:
+							case SDLK_KP_PLUS:
+								if (const double aSpeed = mDemoPlaySpeed * 2.0; mDemoPlaySpeed > 0.0 && std::isfinite(aSpeed))
+									SetDemoPlaySpeed(aSpeed);
+								break;
+							case SDLK_0:
+							case SDLK_KP_0:
+								SetDemoPlaySpeed(mDemoPlaySpeed == 0.0 ? 1.0 : 0.0);
+								break;
+						}
+					}
 					break;
 			}
 
@@ -743,7 +805,7 @@ bool SexyAppBase::ProcessDeferredMessages(bool singleMessage)
 					(event.key.key == SDLK_RETURN || event.key.key == SDLK_KP_ENTER) &&
 					(event.key.mod & SDL_KMOD_ALT))
 				{
-					SwitchScreenMode(!mIsWindowed);
+					SwitchScreenMode(IsFullscreen());
 					break;
 				}
 

@@ -22,21 +22,23 @@
 #include "SexyAppBase.h"
 #include "PvzpList.h"
 #include <algorithm>
+#include <memory>
+#include <utility>
 #include "PvzpDebug.h"
+#include "PvzpLog.h"
 #include "PvzpCommon.h"
 #include "../LawnApp.h"
 #include "EffectSystem.h"
+#include "Reanimator.h"
 #include "../Resources.h"
 #include "PvzpStringFile.h"
 #include "../GameConstants.h"
 #include "graphics/Font.h"
-#include "graphics/GLImage.h"
 #include "graphics/Graphics.h"
 #include "graphics/ImageFont.h"
 #include "graphics/MemoryImage.h"
 #include "misc/PerfTimer.h"
 #include "misc/SexyMatrix.h"
-#include "graphics/GLInterface.h"
 
 void Pvzp_SWTri_AddAllDrawTriFuncs()
 {
@@ -528,7 +530,6 @@ void PvzpDrawStringMatrix(Graphics* g, const _Font* theFont, const SexyMatrix3& 
 			aRenderCommand->mSrc[2] = aRectItr->second.mWidth;
 			aRenderCommand->mSrc[3] = aRectItr->second.mHeight;
 			aRenderCommand->mMode = aLayer->mDrawMode;
-			aRenderCommand->mUseAlphaCorrection = aLayer->mUseAlphaCorrection;
 			aRenderCommand->mNext = nullptr;
 
 			int anOrderIdx = std::clamp(anOrder + 128, 0, 255);
@@ -576,7 +577,7 @@ void PvzpDrawStringMatrix(Graphics* g, const _Font* theFont, const SexyMatrix3& 
 				float aPosY = aSrcRect.mHeight * 0.5f + aRenderCommand->mDest[1];
 				SexyMatrix3Translation(aTransform, aPosX, aPosY);
 				SexyMatrix3Multiply(aTransform, theMatrix, aTransform);
-				PvzpBltMatrix(g, aRenderCommand->mImage, aTransform, g->mClipRect, aRenderCommand->mColor, aDrawMode, aSrcRect);
+				PvzpBltMatrix(g, aRenderCommand->mImage, aTransform, g->mClipRect, aRenderCommand->mColor, aDrawMode, aSrcRect, g->mFilter);
 			}
 
 			aRenderCommand = aRenderCommand->mNext;
@@ -667,7 +668,7 @@ void PvzpSandImageIfNeeded(Image* theImage)
 	}
 }
 
-void PvzpBltMatrix(Graphics* g, Image* theImage, const SexyMatrix3& theTransform, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect)
+void PvzpBltMatrix(Graphics* g, Image* theImage, const SexyMatrix3& theTransform, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect, ImageFilter theFilter)
 {
 	float aOffsetX = 0.0f;
 	float aOffsetY = 0.0f;
@@ -685,18 +686,16 @@ void PvzpBltMatrix(Graphics* g, Image* theImage, const SexyMatrix3& theTransform
 
 	if (theClipRect.mX != 0 || theClipRect.mY != 0 || theClipRect.mWidth != BOARD_WIDTH || theClipRect.mHeight != BOARD_HEIGHT)
 	{
-		g->mDestImage->BltMatrix(theImage, aOffsetX, aOffsetY, theTransform, theClipRect, theColor, theDrawMode, theSrcRect, g->mLinearBlend);
+		g->mDestImage->BltMatrix(theImage, aOffsetX, aOffsetY, theTransform, &theClipRect, theColor, theDrawMode, theSrcRect, g->mLinearBlend, theFilter);
 	}
-	else if (GLImage::Check3D(g->mDestImage))
+	else if (g->mIsScreenTarget)
 	{
-		theImage->mDrawn = true;
-		GLInterface* aInterface = ((GLImage*)g->mDestImage)->mGLInterface;
-		aInterface->BltTransformed(theImage, nullptr, theColor, theDrawMode, theSrcRect, theTransform, g->mLinearBlend, aOffsetX, aOffsetY, true);
+		g->mDestImage->BltMatrix(theImage, aOffsetX, aOffsetY, theTransform, nullptr, theColor, theDrawMode, theSrcRect, g->mLinearBlend, theFilter);
 	}
 	else
 	{
 		Rect aBufFixClipRect(0, 0, BOARD_WIDTH + 1, BOARD_HEIGHT + 1);
-		g->mDestImage->BltMatrix(theImage, aOffsetX, aOffsetY, theTransform, aBufFixClipRect, theColor, theDrawMode, theSrcRect, g->mLinearBlend);
+		g->mDestImage->BltMatrix(theImage, aOffsetX, aOffsetY, theTransform, &aBufFixClipRect, theColor, theDrawMode, theSrcRect, g->mLinearBlend, theFilter);
 	}
 
 	gPvzpTriangleDrawAdditive = false;
@@ -730,12 +729,11 @@ void PvzpDrawImageCelCenterScaledF(Graphics* g, Image* theImageStrip, float theP
 	aTransform.m22 = 1.0f;
 
 	const Color& aColor = g->mColorizeImages ? g->mColor : Color::White;
-	PvzpBltMatrix(g, theImageStrip, aTransform, g->mClipRect, aColor, g->mDrawMode, aSrcRect);
+	PvzpBltMatrix(g, theImageStrip, aTransform, g->mClipRect, aColor, g->mDrawMode, aSrcRect, g->mFilter);
 }
 
 void PvzpDrawImageCelScaledF(Graphics* g, Image* theImageStrip, float thePosX, float thePosY, int theCelCol, int theCelRow, float theScaleX, float theScaleY)
 {
-	//(void)theCelRow;
 	PVZP_ASSERT(theCelCol >= 0 && theCelCol < theImageStrip->mNumCols);
 
 	int aCelWidth = theImageStrip->GetCelWidth();
@@ -762,7 +760,7 @@ void PvzpDrawImageCelScaledF(Graphics* g, Image* theImageStrip, float thePosX, f
 	aTransform.m22 = 1.0f;
 
 	const Color& aColor = g->mColorizeImages ? g->mColor : Color::White;
-	PvzpBltMatrix(g, theImageStrip, aTransform, g->mClipRect, aColor, g->mDrawMode, aSrcRect);
+	PvzpBltMatrix(g, theImageStrip, aTransform, g->mClipRect, aColor, g->mDrawMode, aSrcRect, g->mFilter);
 }
 
 void PvzpDrawImageScaledF(Graphics* g, Image* theImage, float thePosX, float thePosY, float theScaleX, float theScaleY)
@@ -789,7 +787,7 @@ void PvzpDrawImageScaledF(Graphics* g, Image* theImage, float thePosX, float the
 	aTransform.m22 = 1.0f;
 
 	const Color& aColor = g->mColorizeImages ? g->mColor : Color::White;
-	PvzpBltMatrix(g, theImage, aTransform, g->mClipRect, aColor, g->mDrawMode, aSrcRect);
+	PvzpBltMatrix(g, theImage, aTransform, g->mClipRect, aColor, g->mDrawMode, aSrcRect, g->mFilter);
 }
 
 void PvzpDrawImageCenterScaledF(Graphics* g, Image* theImage, float thePosX, float thePosY, float theScaleX, float theScaleY)
@@ -816,7 +814,7 @@ void PvzpDrawImageCenterScaledF(Graphics* g, Image* theImage, float thePosX, flo
 	aTransform.m22 = 1.0f;
 
 	const Color& aColor = g->mColorizeImages ? g->mColor : Color::White;
-	PvzpBltMatrix(g, theImage, aTransform, g->mClipRect, aColor, g->mDrawMode, aSrcRect);
+	PvzpBltMatrix(g, theImage, aTransform, g->mClipRect, aColor, g->mDrawMode, aSrcRect, g->mFilter);
 }
 
 uint32_t AverageNearByPixels(MemoryImage* theImage, uint32_t* thePixel, int x, int y)
@@ -1001,16 +999,18 @@ Color ColorsMultiply(const Color& theColor1, const Color& theColor2)
 	);  // multiply
 }
 
-bool PvzpLoadResources(const std::string& theGroup)
+void PvzpResourceManager::DeleteResources(const std::string& theGroup)
 {
-	return static_cast<PvzpResourceManager*>(gSexyAppBase->mResourceManager.get())->PvzpLoadResources(theGroup);
+#ifdef PVZP_LOW_MEMORY
+	// Non-atlased definitions may hold Image* into the unloaded group.
+	if (!theGroup.empty())
+		ReanimatorFreeUnusedDefinitions();
+#endif
+	ResourceManager::DeleteResources(theGroup);
 }
 
-bool PvzpResourceManager::PvzpLoadResources(const std::string& theGroup)
+bool PvzpResourceManager::LoadResources(const std::string& theGroup)
 {
-	if (IsGroupLoaded(theGroup))
-		return true;
-
 	PerfTimer aTimer;
 	aTimer.Start();
 
@@ -1078,7 +1078,7 @@ bool PvzpResourceManager::PvzpLoadNextResource()
 		case ResType_Image:
 		{
 			ImageRes* anImageRes = (ImageRes*)aRes;
-			if ((GLImage*)anImageRes->mImage != nullptr)
+			if (static_cast<Image*>(anImageRes->mImage) != nullptr)
 			{
 				mCurResGroupListItr++;
 				continue;

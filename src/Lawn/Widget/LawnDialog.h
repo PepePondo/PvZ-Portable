@@ -19,8 +19,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __LAWNDIALOG_H__
-#define __LAWNDIALOG_H__
+#ifndef PVZP_LAWN_WIDGET_LAWNDIALOG_H
+#define PVZP_LAWN_WIDGET_LAWNDIALOG_H
 
 #include "../../PvzpLib/PvzpCommon.h"
 #include "widget/Dialog.h"
@@ -33,9 +33,9 @@ class LawnStoneButton;
 class ReanimationWidget;
 namespace Sexy
 {
-	class Checkbox;
-	class DialogButton;
-	class CheckboxListener;
+class Checkbox;
+class DialogButton;
+class CheckboxListener;
 }
 
 //using namespace std;
@@ -83,7 +83,6 @@ public:
 	void					Update() override;
 	void					ButtonPress(int theId) override;
 	void					ButtonDepress(int theId) override;
-	virtual void			CheckboxChecked();
 	void					KeyDown(KeyCode theKey) override;
 	void					AddedToManager(WidgetManager* theWidgetManager) override;
 	void					RemovedFromManager(WidgetManager* theWidgetManager) override;

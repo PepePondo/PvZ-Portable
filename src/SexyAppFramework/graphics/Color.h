@@ -22,8 +22,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __COLOR_H__
-#define __COLOR_H__
+#ifndef PVZP_SEXYAPPFRAMEWORK_GRAPHICS_COLOR_H
+#define PVZP_SEXYAPPFRAMEWORK_GRAPHICS_COLOR_H
 
 #include "Common.h"
 
@@ -61,7 +61,7 @@ public:
 		mRed(theRed), mGreen(theGreen), mBlue(theBlue), mAlpha(0xFF) {}
 	constexpr Color(int32_t theRed, int32_t theGreen, int32_t theBlue, int32_t theAlpha) :
 		mRed(theRed), mGreen(theGreen), mBlue(theBlue), mAlpha(theAlpha) {}
-	constexpr Color(const uchar* theElements) :
+	constexpr Color(const uint8_t* theElements) :
 		mRed(theElements[0]), mGreen(theElements[1]), mBlue(theElements[2]), mAlpha(0xFF) {}
 	constexpr Color(const int32_t* theElements) :
 		mRed(theElements[0]), mGreen(theElements[1]), mBlue(theElements[2]), mAlpha(0xFF) {}
@@ -104,4 +104,4 @@ public:
 };
 }
 
-#endif //__COLOR_H__
+#endif //PVZP_SEXYAPPFRAMEWORK_GRAPHICS_COLOR_H

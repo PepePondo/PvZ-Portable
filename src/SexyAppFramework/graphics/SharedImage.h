@@ -22,8 +22,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __SHARED_IMAGE_H__
-#define __SHARED_IMAGE_H__
+#ifndef PVZP_SEXYAPPFRAMEWORK_GRAPHICS_SHAREDIMAGE_H
+#define PVZP_SEXYAPPFRAMEWORK_GRAPHICS_SHAREDIMAGE_H
 
 #include "Common.h"
 #include <atomic>
@@ -32,13 +32,12 @@ namespace Sexy
 {
 
 class Image;
-class GLImage;
 class MemoryImage;
 
 class SharedImage
 {
 public:
-	GLImage*				mImage;
+	MemoryImage*			mImage;
 	std::atomic<int>		mRefCount;
 
 	SharedImage();
@@ -67,9 +66,8 @@ public:
 	MemoryImage*			operator->();
 	operator Image*();
 	operator MemoryImage*();
-	operator GLImage*();
 };
 
 }
 
-#endif //__SHARED_IMAGE_H__
+#endif //PVZP_SEXYAPPFRAMEWORK_GRAPHICS_SHAREDIMAGE_H

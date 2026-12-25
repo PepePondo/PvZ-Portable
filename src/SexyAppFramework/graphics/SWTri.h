@@ -22,15 +22,16 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#pragma once
-
-#include "Color.h"
-#include "MemoryImage.h"
+#ifndef PVZP_SEXYAPPFRAMEWORK_GRAPHICS_SWTRI_H
+#define PVZP_SEXYAPPFRAMEWORK_GRAPHICS_SWTRI_H
+#include <cstdint>
 #include "misc/Rect.h"
-#include "misc/SexyMatrix.h"
 
 namespace Sexy
 {
+
+class Color;
+class MemoryImage;
 
 class SWHelper
 {
@@ -203,3 +204,5 @@ extern void DrawTriangle_0555_TEX1_TALPHA1_MOD1_GLOB1_BLEND0(SWHelper::SWVertex 
 extern void DrawTriangle_0555_TEX1_TALPHA1_MOD1_GLOB1_BLEND1(SWHelper::SWVertex * pVerts, void * pFrameBuffer, const unsigned int bytepitch, const SWHelper::SWTextureInfo * textureInfo, SWHelper::SWDiffuse & globalDiffuse);
 
 } // namespace Sexy
+
+#endif

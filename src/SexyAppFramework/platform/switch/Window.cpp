@@ -23,6 +23,7 @@
 #include <EGL/eglext.h> // EGL extensions
 
 #include <switch.h>
+#include <memory>
 
 #include "SexyAppBase.h"
 #include "graphics/GLInterface.h"
@@ -30,6 +31,15 @@
 #include "widget/WidgetManager.h"
 
 using namespace Sexy;
+
+bool SexyAppBase::IsFullscreen() const
+{
+	return true;
+}
+
+void SexyAppBase::SetFullscreen([[maybe_unused]] bool theFullscreen)
+{
+}
 
 void SexyAppBase::MakeWindow()
 {

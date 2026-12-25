@@ -19,17 +19,19 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __ATTACHMENT_H__
-#define __ATTACHMENT_H__
+#ifndef PVZP_PVZPLIB_ATTACHMENT_H
+#define PVZP_PVZPLIB_ATTACHMENT_H
 
 #include <cstdint>
 #include "../ConstEnums.h"
 #include "DataArray.h"
+#include "graphics/Color.h"
 #include "misc/SexyMatrix.h"
 
 namespace Sexy
 {
-	class Graphics;
+class Graphics;
+class SexyVector2;
 }
 using namespace Sexy;
 

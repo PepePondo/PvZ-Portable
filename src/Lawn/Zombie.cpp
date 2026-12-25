@@ -39,11 +39,14 @@
 #include "Widget/AlmanacDialog.h"
 #include "../PvzpLib/PvzpFoley.h"
 #include "../PvzpLib/PvzpDebug.h"
+#include "../PvzpLib/PvzpLog.h"
 #include "../PvzpLib/PvzpCommon.h"
 #include "../PvzpLib/Reanimator.h"
 #include "../PvzpLib/Attachment.h"
 #include "../PvzpLib/PvzpParticle.h"
 #include <algorithm>
+#include <iterator>
+#include "graphics/Graphics.h"
 
 constexpr const int ZOMBIE_START_RANDOM_OFFSET = 40;
 constexpr const int BUNGEE_ZOMBIE_HEIGHT = 3000;
@@ -989,7 +992,7 @@ void Zombie::ReanimIgnoreClipRect(const char* theTrackName, bool theIgnoreClipRe
 
 	for (int i = 0; i < aBodyReanim->mDefinition->mTracks.count; i++)
 	{
-		if (strcasecmp(aBodyReanim->mDefinition->mTracks.tracks[i].mName, theTrackName) == 0)
+		if (Sexy::StrEqualsIgnoreCase(aBodyReanim->mDefinition->mTracks.tracks[i].mName, theTrackName))
 		{
 			aBodyReanim->mTrackInstances[i].mIgnoreClipRect = theIgnoreClipRect;
 		}
@@ -1254,7 +1257,7 @@ void Zombie::BungeeLiftTarget()
 	if (aPlant == nullptr)
 		return;
 
-#ifdef DO_FIX_BUGS
+#ifdef PVZP_DO_FIX_BUGS
 	for (Zombie* aZombie : mBoard->mZombies)
 	{
 		if (aZombie->mDead)
@@ -2086,7 +2089,7 @@ void Zombie::UpdateZombieGargantuar()
 		Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
 		if (aBodyReanim->ShouldTriggerTimedEvent(0.64f))
 		{
-#ifdef DO_FIX_BUGS
+#ifdef PVZP_DO_FIX_BUGS
 			if (mMindControlled)  // hypnotized gargantuars smash zombies
 			{
 				Zombie* aZombie = FindZombieTarget();
@@ -2187,7 +2190,7 @@ void Zombie::UpdateZombieGargantuar()
 			aZombieImp->mAltitude = 88.0f;
 			aZombieImp->mRenderOrder = mRenderOrder + 1;
 			aZombieImp->mZombiePhase = ZombiePhase::PHASE_IMP_GETTING_THROWN;
-#ifdef DO_FIX_BUGS
+#ifdef PVZP_DO_FIX_BUGS
 			aZombieImp->mScaleZombie = mScaleZombie;
 			aZombieImp->mBodyHealth *= mScaleZombie * mScaleZombie;
 			aZombieImp->mBodyMaxHealth *= mScaleZombie * mScaleZombie;
@@ -2231,7 +2234,7 @@ void Zombie::UpdateZombieGargantuar()
 		return;
 	}
 
-#ifdef DO_FIX_BUGS
+#ifdef PVZP_DO_FIX_BUGS
 	bool doSmash = false;
 	if (mMindControlled)
 	{
@@ -2339,7 +2342,7 @@ void Zombie::UpdateZombiePeaHead()
 
 		float aOriginX = mPosX + aTransform.mTransX - 9.0f;
 		float aOriginY = mPosY + aTransform.mTransY + 6.0f - mAltitude;
-#ifdef DO_FIX_BUGS
+#ifdef PVZP_DO_FIX_BUGS
 		if (mMindControlled)  // hypnotized: fire a friendly pea instead
 		{
 			aOriginX += 90.0f * mScaleZombie;
@@ -2360,7 +2363,7 @@ void Zombie::UpdateZombiePeaHead()
 	}
 }
 
-void Zombie::BurnRow(int theRow)  // only used by the DO_FIX_BUGS jalapeno zombie fix
+void Zombie::BurnRow(int theRow)  // only used by the PVZP_DO_FIX_BUGS jalapeno zombie fix
 {
 	for (Zombie* aZombie : mBoard->mZombies)
 	{
@@ -2402,7 +2405,7 @@ void Zombie::UpdateZombieJalapenoHead()
 		mBoard->DoFwoosh(mRow);
 		mBoard->ShakeBoard(3, -4);
 
-#ifdef DO_FIX_BUGS
+#ifdef PVZP_DO_FIX_BUGS
 		if (mMindControlled)
 		{
 			BurnRow(mRow);
@@ -2459,7 +2462,7 @@ void Zombie::UpdateZombieGatlingHead()
 
 		float aOriginX = mPosX + aTransform.mTransX - 9.0f;
 		float aOriginY = mPosY + aTransform.mTransY + 6.0f;
-#ifdef DO_FIX_BUGS
+#ifdef PVZP_DO_FIX_BUGS
 		if (mMindControlled)  // hypnotized: fire a friendly pea instead
 		{
 			aOriginX += 90.0f * mScaleZombie;
@@ -2510,7 +2513,7 @@ void Zombie::UpdateZombieSquashHead()
 	if (mZombiePhase == ZombiePhase::PHASE_SQUASH_RISING)
 	{
 		int aDestX = mBoard->GridToPixelX(mBoard->PixelToGridXKeepOnBoard(mX, mY), mRow);
-#ifdef DO_FIX_BUGS
+#ifdef PVZP_DO_FIX_BUGS
 		if (mMindControlled)
 		{
 			Zombie* aZombie = FindZombieTarget();
@@ -2543,7 +2546,7 @@ void Zombie::UpdateZombieSquashHead()
 	{
 		int aPosY = PvzpAnimateCurve(10, 0, mPhaseCounter, -20, 74, PvzpCurves::CURVE_LINEAR);
 		int aDestX = mBoard->GridToPixelX(mBoard->PixelToGridXKeepOnBoard(mX, mY), mRow);
-#ifdef DO_FIX_BUGS
+#ifdef PVZP_DO_FIX_BUGS
 		if (mMindControlled)
 		{
 			Zombie* aZombie = FindZombieTarget();
@@ -2563,7 +2566,7 @@ void Zombie::UpdateZombieSquashHead()
 
 		if (mPhaseCounter == 2)
 		{
-#ifdef DO_FIX_BUGS
+#ifdef PVZP_DO_FIX_BUGS
 			if (mMindControlled)  // hypnotized: squash zombies instead
 			{
 				Rect aAttackRect(aDestX - 73, mPosY + 4, 65, 90);  // rect values not verified, TBD
@@ -5657,7 +5660,7 @@ void Zombie::DrawReanim(Graphics* g, const ZombieDrawPosition& theDrawPos, int t
 	Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
 	if (aBodyReanim == nullptr)
 	{
-#ifdef PVZ_DEBUG
+#ifdef PVZP_DEBUG
 		PvzpLogLn("Missing zombie reanimation");
 #endif
 		return;
@@ -6174,7 +6177,7 @@ int Zombie::GetDancerFrame()
 		aFrameLength = 10;
 	}
 
-#ifdef DO_FIX_BUGS
+#ifdef PVZP_DO_FIX_BUGS
 	if (mBoard)
 	{
 		return (mBoard->mMainCounter % (aFrameLength * aFramesCount)) / aFrameLength;  // fixes the "maid" cheat
@@ -7374,7 +7377,7 @@ void Zombie::BobsledBurn()
 	aLeaderZombie->ApplyBurn();
 	for (int i = 0; i < NUM_BOBSLED_FOLLOWERS; i++)
 	{
-		mBoard->ZombieGet(aLeaderZombie->mFollowerZombieID[i])->DieNoLoot();
+		mBoard->ZombieGet(aLeaderZombie->mFollowerZombieID[i])->ApplyBurn();
 	}
 }
 
@@ -7401,16 +7404,16 @@ void Zombie::BungeeDropPlant()
 
 void Zombie::BungeeDie()
 {
+	if (!mBoard)
+		return;
+
 	BungeeDropPlant();
 
-	if (mBoard)  // null check added for safety; DataArrayTryToGet() does not dereference mBoard
+	Plant* aPlant = mBoard->mPlants.DataArrayTryToGet(static_cast<unsigned int>(mTargetPlantID));
+	if (aPlant)
 	{
-		Plant* aPlant = mBoard->mPlants.DataArrayTryToGet(static_cast<unsigned int>(mTargetPlantID));
-		if (aPlant)
-		{
-			mBoard->mPlantsEaten++;
-			aPlant->Die();
-		}
+		mBoard->mPlantsEaten++;
+		aPlant->Die();
 	}
 
 	Zombie* aZombie = mBoard->ZombieTryToGet(mRelatedZombieID);
@@ -8814,27 +8817,27 @@ void Zombie::ApplyBurn()
 
 void Zombie::AttachShield()
 {
-	const char* aTrackName;
+	const char* aTrackName = nullptr;
 	Reanimation* aBodyReanim = mApp->ReanimationGet(mBodyReanimID);
-	if (mShieldType == ShieldType::SHIELDTYPE_DOOR)
+	switch (mShieldType)
 	{
+	case ShieldType::SHIELDTYPE_DOOR:
 		ShowDoorArms(true);
 		ReanimShowPrefix("Zombie_outerarm_screendoor", RENDER_GROUP_OVER_SHIELD);
 		aTrackName = "anim_screendoor";
-	}
-	else if (mShieldType == ShieldType::SHIELDTYPE_NEWSPAPER)
-	{
+		break;
+	case ShieldType::SHIELDTYPE_NEWSPAPER:
 		ReanimShowPrefix("Zombie_paper_hands", RENDER_GROUP_OVER_SHIELD);
 		aTrackName = "Zombie_paper_paper";
-	}
-	else if (mShieldType == ShieldType::SHIELDTYPE_LADDER)
-	{
+		break;
+	case ShieldType::SHIELDTYPE_LADDER:
 		ReanimShowPrefix("Zombie_outerarm", RENDER_GROUP_OVER_SHIELD);
 		aTrackName = "Zombie_ladder_1";
-	}
-	else
-	{
+		break;
+	case ShieldType::SHIELDTYPE_NONE:
+	default:
 		PVZP_ASSERT(false);
+		return;
 	}
 
 	aBodyReanim->AssignRenderGroupToTrack(aTrackName, RENDER_GROUP_SHIELD);
@@ -8855,7 +8858,7 @@ void Zombie::DetachShield()
 		}
 		else if (mShieldType == ShieldType::SHIELDTYPE_LADDER)
 		{
-#ifdef DO_FIX_BUGS
+#ifdef PVZP_DO_FIX_BUGS
 			if (mHasArm)  // fixes lost arms regrowing after a ladder zombie places its ladder
 			{
 				ReanimShowPrefix("Zombie_outerarm", RENDER_GROUP_NORMAL);
@@ -9610,7 +9613,7 @@ int Zombie::GetBobsledPosition()
 
 	PVZP_ASSERT(false);
 
-	unreachable();
+	Sexy::Unreachable();
 }
 
 bool Zombie::IsBobsledTeamWithSled()
@@ -9840,7 +9843,7 @@ void Zombie::BossSpawnContact()
 	}
 	else
 	{
-		int aZombieTypeCount = LENGTH(gBossZombieList);
+		int aZombieTypeCount = std::size(gBossZombieList);
 		if (mTargetRow == 0)
 		{
 			PVZP_ASSERT(gBossZombieList[aZombieTypeCount - 1] == ZombieType::ZOMBIE_GARGANTUAR);
@@ -9861,7 +9864,7 @@ void Zombie::BossStompAttack()
 	mBossStompCounter = RandRangeInt(5500, 6500);
 
 	int aRowsCount = 0;
-	intptr_t aRowArray[4];
+	int32_t aRowArray[4];
 	for (int i = 0; i < 4; i++)
 	{
 		if (BossCanStompRow(i))
@@ -9876,14 +9879,14 @@ void Zombie::BossStompAttack()
 
 	mTargetRow = PvzpPickFromArray(aRowArray, aRowsCount);
 
-	const char* aTrackName;
+	const char* aTrackName = nullptr;
 	switch (mTargetRow)
 	{
 	case 0:     aTrackName = "anim_stomp_1";    break;
 	case 1:     aTrackName = "anim_stomp_2";    break;
 	case 2:     aTrackName = "anim_stomp_3";    break;
 	case 3:     aTrackName = "anim_stomp_4";    break;
-	default:    PVZP_ASSERT(false);                   break;
+	default:    PVZP_ASSERT(false);             return;
 	}
 	PlayZombieReanim(aTrackName, ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 20, 12.0f);
 	mApp->PlayFoley(FoleyType::FOLEY_HYDRAULIC_SHORT);
@@ -10546,7 +10549,7 @@ void Zombie::PreloadZombieResources(ZombieType theZombieType)
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_BOSS_FIREBALL, true);
 		ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_BOSS_ICEBALL, true);
 
-		for (size_t i = 0; i < LENGTH(gBossZombieList); i++)
+		for (size_t i = 0; i < std::size(gBossZombieList); i++)
 		{
 			const ZombieDefinition& aDef = GetZombieDefinition(gBossZombieList[i]);
 			ReanimatorEnsureDefinitionLoaded(aDef.mReanimationType, true);

@@ -25,16 +25,14 @@
 #define XMD_H
 
 #include "Common.h"
+#include "FileSystem.h"
 #include "ImageLib.h"
 #include "png.h"
 #include <math.h>
-#include <algorithm>
 #include <array>
 #include <cctype>
 #include <memory>
 #include <string_view>
-#include <mutex>
-#include <unordered_set>
 #include "paklib/PakInterface.h"
 
 extern "C"
@@ -78,7 +76,7 @@ static void png_pak_read_data(png_structp png_ptr, png_bytep data, png_size_t le
 	/* fread() returns 0 on error, so it is OK to store this in a png_size_t
 	* instead of an int, which is what fread() actually returns.
 	*/
-	check = (png_size_t)p_fread(data, (png_size_t)1, length,
+	check = (png_size_t)p_fread(data, 1, static_cast<int>(length),
 		(PFILE*)png_get_io_ptr(png_ptr));
 
 	if (check != length)
@@ -154,8 +152,8 @@ Image* GetPNGImage(const std::string& theFileName)
 	png_set_gray_to_rgb(png_ptr);
 
 	row_pointers = new png_bytep[height];
-	aBits = new uint32_t[width*height];
-	for (uint i = 0; i < height; i++)
+	aBits = new uint32_t[static_cast<size_t>(width) * height + 1];
+	for (uint32_t i = 0; i < height; i++)
 	{
 		row_pointers[i] = (png_bytep)(aBits + i*width);
 	}
@@ -181,66 +179,63 @@ Image* GetPNGImage(const std::string& theFileName)
 
 Image* GetTGAImage(const std::string& theFileName)
 {
-	PFILE* aTGAFile = p_fopen(theFileName.c_str(), "rb");
-	if (aTGAFile == nullptr)
+	auto aTGAFile = OpenPakFile(theFileName.c_str(), "rb");
+	if (!aTGAFile)
 		return nullptr;
 
 	uint8_t aHeaderIDLen;
-	p_fread(&aHeaderIDLen, sizeof(uint8_t), 1, aTGAFile);
+	p_fread(&aHeaderIDLen, sizeof(uint8_t), 1, aTGAFile.get());
 
 	uint8_t aColorMapType;
-	p_fread(&aColorMapType, sizeof(uint8_t), 1, aTGAFile);
+	p_fread(&aColorMapType, sizeof(uint8_t), 1, aTGAFile.get());
 
 	uint8_t anImageType;
-	p_fread(&anImageType, sizeof(uint8_t), 1, aTGAFile);
+	p_fread(&anImageType, sizeof(uint8_t), 1, aTGAFile.get());
 
 	uint16_t aFirstEntryIdx;
-	p_fread(&aFirstEntryIdx, sizeof(uint16_t), 1, aTGAFile);
+	p_fread(&aFirstEntryIdx, sizeof(uint16_t), 1, aTGAFile.get());
 	aFirstEntryIdx = Sexy::FromLE16(aFirstEntryIdx);
 
 	uint16_t aColorMapLen;
-	p_fread(&aColorMapLen, sizeof(uint16_t), 1, aTGAFile);
+	p_fread(&aColorMapLen, sizeof(uint16_t), 1, aTGAFile.get());
 	aColorMapLen = Sexy::FromLE16(aColorMapLen);
 
 	uint8_t aColorMapEntrySize;
-	p_fread(&aColorMapEntrySize, sizeof(uint8_t), 1, aTGAFile);
+	p_fread(&aColorMapEntrySize, sizeof(uint8_t), 1, aTGAFile.get());
 
 	uint16_t anXOrigin;
-	p_fread(&anXOrigin, sizeof(uint16_t), 1, aTGAFile);
+	p_fread(&anXOrigin, sizeof(uint16_t), 1, aTGAFile.get());
 	anXOrigin = Sexy::FromLE16(anXOrigin);
 
 	uint16_t aYOrigin;
-	p_fread(&aYOrigin, sizeof(uint16_t), 1, aTGAFile);
+	p_fread(&aYOrigin, sizeof(uint16_t), 1, aTGAFile.get());
 	aYOrigin = Sexy::FromLE16(aYOrigin);
 
 	uint16_t anImageWidth;
-	p_fread(&anImageWidth, sizeof(uint16_t), 1, aTGAFile);
+	p_fread(&anImageWidth, sizeof(uint16_t), 1, aTGAFile.get());
 	anImageWidth = Sexy::FromLE16(anImageWidth);
 
 	uint16_t anImageHeight;
-	p_fread(&anImageHeight, sizeof(uint16_t), 1, aTGAFile);
+	p_fread(&anImageHeight, sizeof(uint16_t), 1, aTGAFile.get());
 	anImageHeight = Sexy::FromLE16(anImageHeight);
 
 	uint8_t aBitCount = 32;
-	p_fread(&aBitCount, sizeof(uint8_t), 1, aTGAFile);
+	p_fread(&aBitCount, sizeof(uint8_t), 1, aTGAFile.get());
 
 	uint8_t anImageDescriptor = 8 | (1<<5);
-	p_fread(&anImageDescriptor, sizeof(uint8_t), 1, aTGAFile);
+	p_fread(&anImageDescriptor, sizeof(uint8_t), 1, aTGAFile.get());
 
 	if ((aBitCount != 32) ||
 		(anImageDescriptor != (8 | (1<<5))))
-	{
-		p_fclose(aTGAFile);
 		return nullptr;
-	}
 
 	Image* anImage = new Image();
 
 	anImage->mWidth = anImageWidth;
 	anImage->mHeight = anImageHeight;
-	anImage->mBits = std::make_unique<uint32_t[]>(anImageWidth*anImageHeight);
+	anImage->mBits = std::make_unique<uint32_t[]>(static_cast<size_t>(anImageWidth) * anImageHeight + 1);
 
-	p_fread(anImage->mBits.get(), 4, anImage->mWidth*anImage->mHeight, aTGAFile);
+	p_fread(anImage->mBits.get(), 4, anImage->mWidth*anImage->mHeight, aTGAFile.get());
 
 	// TGA stores BGRA in LE; on BE need to byteswap each pixel
 	if constexpr (std::endian::native == std::endian::big)
@@ -249,8 +244,6 @@ Image* GetTGAImage(const std::string& theFileName)
 		for (int i = 0; i < anImageWidth * anImageHeight; i++, ptr++)
 			*ptr = Sexy::ByteSwap32(*ptr);
 	}
-
-	p_fclose(aTGAFile);
 
 	return anImage;
 }
@@ -291,7 +284,7 @@ Image* GetGIFImage(const std::string& theFileName)
 	Open image file.
 	*/
 
-	std::unique_ptr<PFILE, decltype(&p_fclose)> fp(p_fopen(theFileName.c_str(), "rb"), &p_fclose);
+	auto fp = OpenPakFile(theFileName.c_str(), "rb");
 
 	if (fp == nullptr)
 		return nullptr;
@@ -523,7 +516,7 @@ constexpr const int NullCode = -1;
 		pass = 0;
 		top_stack = pixel_stack.get();
 
-		uint32_t* aBits = new uint32_t[width * height];
+		uint32_t* aBits = new uint32_t[static_cast<size_t>(width) * height + 1];
 
 		uint8_t* c = nullptr;
 
@@ -723,7 +716,7 @@ bool ImageLib::WriteJPEGImage(const std::string& theFileName, Image* theImage)
 {
 	FILE *fp;
 
-	if ((fp = fopen(theFileName.c_str(), "wb")) == nullptr)
+	if ((fp = Sexy::OpenDiskFile(Sexy::PathFromU8(theFileName), "wb")) == nullptr)
 		return false;
 
 	struct jpeg_compress_struct cinfo{};
@@ -801,7 +794,7 @@ bool ImageLib::WritePNGImage(const std::string& theFileName, Image* theImage)
 
 	FILE *fp;
 
-	if ((fp = fopen(theFileName.c_str(), "wb")) == nullptr)
+	if ((fp = Sexy::OpenDiskFile(Sexy::PathFromU8(theFileName), "wb")) == nullptr)
 		return false;
 
 	png_ptr = png_create_write_struct(PNG_LIBPNG_VER_STRING,
@@ -871,7 +864,7 @@ bool ImageLib::WritePNGImage(const std::string& theFileName, Image* theImage)
 
 bool ImageLib::WriteTGAImage(const std::string& theFileName, Image* theImage)
 {
-	FILE* aTGAFile = fopen(theFileName.c_str(), "wb");
+	FILE* aTGAFile = Sexy::OpenDiskFile(Sexy::PathFromU8(theFileName), "wb");
 	if (aTGAFile == nullptr)
 		return false;
 
@@ -1068,7 +1061,7 @@ Image* GetJPEGImage(const std::string& theFileName)
 	uint8_t** buffer = (*cinfo.mem->alloc_sarray)
 		((j_common_ptr) &cinfo, JPOOL_IMAGE, row_stride, 1);
 
-	aBits = new uint32_t[cinfo.output_width*cinfo.output_height];
+	aBits = new uint32_t[static_cast<size_t>(cinfo.output_width) * cinfo.output_height + 1];
 	uint32_t* q = aBits;
 
 	if (cinfo.output_components==1)
@@ -1117,7 +1110,6 @@ Image* GetJPEGImage(const std::string& theFileName)
 	return anImage;
 }
 
-int ImageLib::gAlphaComposeColor = 0xFFFFFF;
 bool ImageLib::gAutoLoadAlpha = true;
 bool ImageLib::gIgnoreJPEG2000Alpha = true;
 
@@ -1146,51 +1138,15 @@ static bool EqualsIgnoreCase(std::string_view theLeft, std::string_view theRight
 	return true;
 }
 
-static std::mutex gMissingDirMutex;
-static std::unordered_set<std::string> gMissingDirCache;
-
 static bool CheckSinglePath(std::string_view thePath)
 {
 	if (thePath.empty())
 		return false;
 
-	if (gPakInterface)
-	{
-		if (gPakInterface->mPakRecordMap.contains(PakInterface::NormalizePakPath(thePath)))
-			return true;
-	}
+	if (gPakInterface && gPakInterface->Contains(thePath))
+		return true;
 
-	const std::string aPathString(thePath);
-	if (!Sexy::IsPathRooted(aPathString))
-	{
-		const auto& aResourceBase = Sexy::GetResourceFolder();
-		if (!aResourceBase.empty())
-		{
-			const std::string aDir = Sexy::GetFileDir(aPathString);
-			if (!aDir.empty())
-			{
-				std::scoped_lock lock(gMissingDirMutex);
-				if (gMissingDirCache.contains(aDir))
-					return false;
-			}
-
-			if (Sexy::FileExists(Sexy::GetResourcePath(aPathString)))
-				return true;
-
-			if (!aDir.empty())
-			{
-				if (!Sexy::FileExists(Sexy::GetResourcePath(aDir)))
-				{
-					std::scoped_lock lock(gMissingDirMutex);
-					gMissingDirCache.insert(aDir);
-				}
-			}
-
-			return false;
-		}
-	}
-
-	return Sexy::FileExists(aPathString);
+	return Sexy::ResourceFileExists(thePath);
 }
 
 static bool FastFileExists(std::string_view thePath)
@@ -1251,7 +1207,7 @@ static void ApplyAlphaAsImage(Image* theImage, uint32_t theBaseColor)
 		aBits[i] = theBaseColor | ((aBits[i] & 0xFF) << 24);
 }
 
-Image* ImageLib::GetImage(const std::string& theFilename, bool lookForAlphaImage)
+Image* ImageLib::GetImage(const std::string& theFilename, bool lookForAlphaImage, uint32_t theAlphaComposeColor)
 {
 	if (!gAutoLoadAlpha)
 		lookForAlphaImage = false;
@@ -1303,7 +1259,7 @@ Image* ImageLib::GetImage(const std::string& theFilename, bool lookForAlphaImage
 		else
 		{
 			anImage = anAlphaImage.release();
-			ApplyAlphaAsImage(anImage, static_cast<uint32_t>(gAlphaComposeColor));
+			ApplyAlphaAsImage(anImage, theAlphaComposeColor);
 		}
 	}
 

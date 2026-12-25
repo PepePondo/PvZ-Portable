@@ -20,6 +20,7 @@
  */
 
 #include <format>
+#include <iterator>
 #include "Board.h"
 #include "Cutscene.h"
 #include "Challenge.h"
@@ -31,6 +32,8 @@
 #include "graphics/Font.h"
 #include "../PvzpLib/FilterEffect.h"
 #include "misc/SexyMatrix.h"
+#include "../PvzpLib/PvzpCommon.h"
+#include "graphics/Graphics.h"
 
 constexpr const int SLOT_MACHINE_TIME = 400;
 constexpr const int CONVEYOR_SPEED = 4;
@@ -69,7 +72,7 @@ void SeedPacket::PickNextSlotMachineSeed()
 
 	int aSeedsCount = 0;
 	PvzpWeightedArray aSeedWeightArray[SeedType::NUM_SEED_TYPES];
-	for (size_t i = 0; i < LENGTH(SLOT_SEED_TYPES); i++)
+	for (size_t i = 0; i < std::size(SLOT_SEED_TYPES); i++)
 	{
 		SeedType aSeedType = SLOT_SEED_TYPES[i];
 
@@ -210,6 +213,7 @@ void SeedPacket::Update()
 
 void SeedPacketDrawSeed(Graphics* g, float x, float y, SeedType theSeedType, SeedType theImitaterType, float theOffsetX, float theOffsetY, float theScale)
 {
+	GraphicsStateGuard aFilterGuard(*g);
 	Image* aImage = IMAGE_PACKET_PLANTS;
 	SeedType aSeedType = theSeedType;
 	if (theSeedType == SeedType::SEED_IMITATER && theImitaterType != SeedType::SEED_NONE)
@@ -219,7 +223,7 @@ void SeedPacketDrawSeed(Graphics* g, float x, float y, SeedType theSeedType, See
 		if (theImitaterType == SeedType::SEED_HYPNOSHROOM || theImitaterType == SeedType::SEED_SQUASH || theImitaterType == SeedType::SEED_POTATOMINE ||
 			theImitaterType == SeedType::SEED_GARLIC || theImitaterType == SeedType::SEED_LILYPAD)
 			aFilterEffect = FilterEffect::FILTER_EFFECT_LESS_WASHED_OUT;
-		aImage = FilterEffectGetImage(aImage, aFilterEffect);
+		g->mFilter = ToImageFilter(aFilterEffect);
 	}
 
 	if (aSeedType == SeedType::SEED_POTATOMINE && g->mScaleX <= 1.0f)
@@ -277,6 +281,7 @@ void SeedPacketDrawSeed(Graphics* g, float x, float y, SeedType theSeedType, See
 	else
 	{
 		Graphics aSeedG(*g);
+		aSeedG.mFilter = ImageFilter::None;
 		aSeedG.mScaleX = theScale * g->mScaleX;
 		aSeedG.mScaleY = theScale * g->mScaleY;
 		Plant::DrawSeedType(&aSeedG, theSeedType, theImitaterType, DrawVariation::VARIATION_NORMAL, x + theOffsetX, y + theOffsetY);

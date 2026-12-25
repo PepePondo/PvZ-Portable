@@ -22,8 +22,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __IMAGELIB_H__
-#define __IMAGELIB_H__
+#ifndef PVZP_SEXYAPPFRAMEWORK_IMAGELIB_IMAGELIB_H
+#define PVZP_SEXYAPPFRAMEWORK_IMAGELIB_IMAGELIB_H
 
 #include <cstdint>
 #include <memory>
@@ -51,12 +51,11 @@ public:
 bool WriteJPEGImage(const std::string& theFileName, Image* theImage);
 bool WritePNGImage(const std::string& theFileName, Image* theImage);
 bool WriteTGAImage(const std::string& theFileName, Image* theImage);
-extern int gAlphaComposeColor;
 extern bool gAutoLoadAlpha;
 extern bool gIgnoreJPEG2000Alpha;  // I've noticed alpha in jpeg2000's that shouldn't have alpha so this defaults to true
 
-Image* GetImage(const std::string& theFileName, bool lookForAlphaImage = true);
+Image* GetImage(const std::string& theFileName, bool lookForAlphaImage = true, uint32_t theAlphaComposeColor = 0xFFFFFF);
 
 }
 
-#endif //__IMAGELIB_H__
+#endif //PVZP_SEXYAPPFRAMEWORK_IMAGELIB_IMAGELIB_H

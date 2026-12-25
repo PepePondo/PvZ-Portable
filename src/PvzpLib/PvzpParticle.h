@@ -19,8 +19,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __PVZPPARTICLE_H__
-#define __PVZPPARTICLE_H__
+#ifndef PVZP_PVZPLIB_PVZPPARTICLE_H
+#define PVZP_PVZPLIB_PVZPPARTICLE_H
 
 #include <cstdint>
 #include <memory>
@@ -29,8 +29,8 @@
 #include "misc/SexyVector.h"
 namespace Sexy
 {
-	class Image;
-	class Graphics;
+class Image;
+class Graphics;
 };
 //using namespace std;
 using namespace Sexy;
@@ -236,15 +236,6 @@ enum ParticleTracks : int32_t
 	NUM_PARTICLE_TRACKS
 };
 
-// Cached values depend only on the seed, not on the particle occupying the slot.
-struct PvzpParticleShakeCache
-{
-	unsigned int mSeed = 0;
-	int mRandomX = 0;
-	int mRandomY = 0;
-	bool mValid = false;
-};
-
 class PvzpParticleSystem;
 class PvzpParticleEmitter;
 class PvzpParticle;
@@ -256,7 +247,6 @@ public:
 	DataArray<PvzpParticle>			mParticles;
 	PvzpAllocator					mParticleListNodeAllocator;
 	PvzpAllocator					mEmitterListNodeAllocator;
-	std::unique_ptr<PvzpParticleShakeCache[]>	mShakeCache;
 
 public:
 	~PvzpParticleHolder();
@@ -266,11 +256,6 @@ public:
 	PvzpParticleSystem*				AllocParticleSystemFromDef(float theX, float theY, int theRenderOrder, PvzpParticleDefinition* theDefinition, ParticleEffect theParticleEffect);
 	PvzpParticleSystem*				AllocParticleSystem(float theX, float theY, int theRenderOrder, ParticleEffect theParticleEffect);
 	bool					IsOverLoaded();
-
-	PvzpParticleShakeCache& GetShakeCache(const PvzpParticle* theParticle)
-	{
-		return mShakeCache[mParticles.DataArrayGetIndex(theParticle)];
-	}
 };
 
 class ParticleRenderParams

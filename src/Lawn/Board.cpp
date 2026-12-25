@@ -23,12 +23,32 @@
 #include <algorithm>
 #include <SDL3/SDL.h>
 #include <format>
+#include <memory>
+#include <iterator>
+#include "Board.h"
 #include "ZenGarden.h"
-#include "BoardInclude.h"
+#include "Coin.h"
+#include "Plant.h"
+#include "Zombie.h"
+#include "Cutscene.h"
+#include "GridItem.h"
+#include "Challenge.h"
+#include "LawnMower.h"
+#include "SeedPacket.h"
+#include "Projectile.h"
+#include "CursorObject.h"
+#include "ToolTipWidget.h"
+#include "MessageWidget.h"
 #include "LawnCommon.h"
+#include "../PvzpLib/PvzpLog.h"
+#include "FileSystem.h"
+#include "../LawnApp.h"
+#include "../Resources.h"
+#include "../GameConstants.h"
 #include "System/Music.h"
 #include "System/SaveGame.h"
 #include "Widget/LawnDialog.h"
+#include "Widget/GameButton.h"
 #include "System/PlayerInfo.h"
 #include "System/PoolEffect.h"
 #include "System/TypingCheck.h"
@@ -46,14 +66,12 @@
 #include "../PvzpLib/PvzpParticle.h"
 #include "../PvzpLib/EffectSystem.h"
 #include "../PvzpLib/PvzpStringFile.h"
+#include "graphics/Graphics.h"
 #include "graphics/ImageFont.h"
 #include "sound/SoundManager.h"
 #include "widget/ButtonWidget.h"
 #include "widget/WidgetManager.h"
 #include "sound/SoundInstance.h"
-
-//#define SEXY_PERF_ENABLED
-#include "misc/PerfTimer.h"
 #include "Widget/AchievementsScreen.h"
 
 constexpr const int ZOMBIE_COUNTDOWN_FIRST_WAVE = 1800;
@@ -253,6 +271,15 @@ void Board::DisposeBoard()
 	mApp->mZenGarden->mBoard = nullptr;
 	mApp->CrazyDaveDie();
 	mApp->mEffectSystem->EffectSystemFreeAll();
+
+	// A replacement board may reuse these groups before this widget is destroyed.
+	mResourceGroups.Release();
+	if (mCutScene)
+		mCutScene->mResourceGroups.Release();
+#ifdef PVZP_LOW_MEMORY
+	ReanimatorFreeUnusedDefinitions();
+	mApp->DiscardReloadableImageBits();
+#endif
 }
 
 bool Board::AreEnemyZombiesOnScreen()
@@ -501,7 +528,7 @@ void Board::AddGraveStones(int theGridX, int theCount, MTRand& theLevelRNG)
 	int i = 0;
 	while (i < theCount)
 	{
-		int aGridY = theLevelRNG.Next((unsigned long)MAX_GRID_SIZE_Y);
+		int aGridY = theLevelRNG.Next((uint32_t)MAX_GRID_SIZE_Y);
 		//if (aAllowGraveStone[aGridY])
 		//{
 		//	aAllowGraveStone[aGridY] = false;
@@ -783,39 +810,41 @@ int Board::GetLevelRandSeed()
 
 void Board::LoadBackgroundImages()
 {
+	mResourceGroups.Release();
+
 	switch (mBackground)
 	{
 	case BackgroundType::BACKGROUND_1_DAY:
-		mLoadedResourceNames.push_back("DelayLoad_Background1");
+		mResourceGroups.Acquire("DelayLoad_Background1");
 		if ((mApp->IsAdventureMode() && mLevel <= 4) || mApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_RESODDED)
 		{
-			mLoadedResourceNames.push_back("DelayLoad_BackgroundUnsodded");
+			mResourceGroups.Acquire("DelayLoad_BackgroundUnsodded");
 		}
 		break;
 
 	case BackgroundType::BACKGROUND_2_NIGHT:
-		mLoadedResourceNames.push_back("DelayLoad_Background2");
+		mResourceGroups.Acquire("DelayLoad_Background2");
 		break;
 
 	case BackgroundType::BACKGROUND_3_POOL:
-		mLoadedResourceNames.push_back("DelayLoad_Background3");
+		mResourceGroups.Acquire("DelayLoad_Background3");
 		break;
 
 	case BackgroundType::BACKGROUND_4_FOG:
-		mLoadedResourceNames.push_back("DelayLoad_Background4");
+		mResourceGroups.Acquire("DelayLoad_Background4");
 		break;
 
 	case BackgroundType::BACKGROUND_5_ROOF:
-		mLoadedResourceNames.push_back("DelayLoad_Background5");
+		mResourceGroups.Acquire("DelayLoad_Background5");
 		break;
 
 	case BackgroundType::BACKGROUND_6_BOSS:
-		mLoadedResourceNames.push_back("DelayLoad_Background6");
+		mResourceGroups.Acquire("DelayLoad_Background6");
 		break;
 
 	case BackgroundType::BACKGROUND_GREENHOUSE:
-		mLoadedResourceNames.push_back("DelayLoad_GreenHouseGarden");
-		mLoadedResourceNames.push_back("DelayLoad_GreenHouseOverlay");
+		mResourceGroups.Acquire("DelayLoad_GreenHouseGarden");
+		mResourceGroups.Acquire("DelayLoad_GreenHouseOverlay");
 		break;
 
 	case BackgroundType::BACKGROUND_TREEOFWISDOM:
@@ -823,21 +852,18 @@ void Board::LoadBackgroundImages()
 		break;
 
 	case BackgroundType::BACKGROUND_ZOMBIQUARIUM:
-		mLoadedResourceNames.push_back("DelayLoad_Zombiquarium");
-		mLoadedResourceNames.push_back("DelayLoad_GreenHouseOverlay");
+		mResourceGroups.Acquire("DelayLoad_Zombiquarium");
+		mResourceGroups.Acquire("DelayLoad_GreenHouseOverlay");
 		break;
 
 	case BackgroundType::BACKGROUND_MUSHROOM_GARDEN:
-		mLoadedResourceNames.push_back("DelayLoad_MushroomGarden");
+		mResourceGroups.Acquire("DelayLoad_MushroomGarden");
 		break;
 
 	default:
 		PVZP_ASSERT(false);
 		break;
 	}
-
-	for (std::string& resource : mLoadedResourceNames)
-		PvzpLoadResources(resource.c_str());
 }
 
 void Board::PickBackground()
@@ -1572,7 +1598,7 @@ void Board::PlaceRake()
 	if (aPickCount == 0)
 		return;
 
-	int aGridY = PvzpPickFromWeightedArray(aPickArray, aPickCount);
+	int aGridY = static_cast<int>(PvzpPickFromWeightedArray(aPickArray, aPickCount));
 	mApp->mPlayerInfo->mPurchases[StoreItem::STORE_ITEM_RAKE]--;
 	GridItem* aRake = mGridItems.DataArrayAlloc();
 	aRake->mGridItemType = GridItemType::GRIDITEM_RAKE;
@@ -2243,7 +2269,7 @@ Plant* Board::GetTopPlantAt(int theGridX, int theGridY, PlantPriority thePriorit
 	case PlantPriority::TOPPLANT_ONLY_UNDER_PLANT:				return aPlantOnLawn.mUnderPlant;
 	default:													PVZP_ASSERT(false);
 	}
-	unreachable();
+	Sexy::Unreachable();
 }
 
 int Board::CountSunFlowers()
@@ -4774,7 +4800,7 @@ void Board::SetupBungeeDrop(BungeeDropGrid* theBungeeDropGrid)
 			theBungeeDropGrid->mGridArray[aCount].mY = aGridY;
 			theBungeeDropGrid->mGridArray[aCount].mWeight = 10000;
 			theBungeeDropGrid->mGridArrayCount++;
-			PVZP_ASSERT(static_cast<size_t>(theBungeeDropGrid->mGridArrayCount) <= LENGTH(theBungeeDropGrid->mGridArray));
+			PVZP_ASSERT(static_cast<size_t>(theBungeeDropGrid->mGridArrayCount) <= std::size(theBungeeDropGrid->mGridArray));
 		}
 	}
 }
@@ -5935,7 +5961,11 @@ bool RenderItemSortFunc(const RenderItem& theItem1, const RenderItem& theItem2)
 
 void Board::AddBossRenderItem(RenderItem* theRenderList, int& theCurRenderItem, Zombie* theBossZombie)
 {
-	PVZP_ASSERT(theCurRenderItem < MAX_RENDER_ITEMS);
+	if (theCurRenderItem > MAX_RENDER_ITEMS - 5)
+	{
+		PVZP_ASSERT(false);
+		return;
+	}
 	int aBackLegRow = 1;
 	int aFrontLegRow = 3;
 	int aBackArmRow = 4;
@@ -5995,7 +6025,11 @@ void Board::AddBossRenderItem(RenderItem* theRenderList, int& theCurRenderItem, 
 [[maybe_unused]]
 static inline void AddGameObjectRenderItem(RenderItem* theRenderList, int& theCurRenderItem, RenderObjectType theRenderObjectType, GameObject* theGameObject)
 {
-	PVZP_ASSERT(theCurRenderItem < MAX_RENDER_ITEMS);
+	if (theCurRenderItem >= MAX_RENDER_ITEMS)
+	{
+		PVZP_ASSERT(false);
+		return;
+	}
 	RenderItem& aRenderItem = theRenderList[theCurRenderItem];
 	aRenderItem.mRenderObjectType = theRenderObjectType;
 	aRenderItem.mZPos = theGameObject->mRenderOrder;
@@ -6006,7 +6040,11 @@ static inline void AddGameObjectRenderItem(RenderItem* theRenderList, int& theCu
 
 static inline void AddGameObjectRenderItemCursorPreview(RenderItem* theRenderList, int& theCurRenderItem, RenderObjectType theRenderObjectType, GameObject* theGameObject)
 {
-	PVZP_ASSERT(theCurRenderItem < MAX_RENDER_ITEMS);
+	if (theCurRenderItem >= MAX_RENDER_ITEMS)
+	{
+		PVZP_ASSERT(false);
+		return;
+	}
 	RenderItem& aRenderItem = theRenderList[theCurRenderItem];
 	aRenderItem.mRenderObjectType = theRenderObjectType;
 	aRenderItem.mZPos = theGameObject->mRenderOrder;
@@ -6018,7 +6056,11 @@ static inline void AddGameObjectRenderItemCursorPreview(RenderItem* theRenderLis
 
 static inline void AddGameObjectRenderItemPlant(RenderItem* theRenderList, int& theCurRenderItem, RenderObjectType theRenderObjectType, GameObject* theGameObject)
 {
-	PVZP_ASSERT(theCurRenderItem < MAX_RENDER_ITEMS);
+	if (theCurRenderItem >= MAX_RENDER_ITEMS)
+	{
+		PVZP_ASSERT(false);
+		return;
+	}
 	RenderItem& aRenderItem = theRenderList[theCurRenderItem];
 	aRenderItem.mRenderObjectType = theRenderObjectType;
 	aRenderItem.mZPos = theGameObject->mRenderOrder;
@@ -6030,7 +6072,11 @@ static inline void AddGameObjectRenderItemPlant(RenderItem* theRenderList, int& 
 
 static inline void AddGameObjectRenderItemZombie(RenderItem* theRenderList, int& theCurRenderItem, RenderObjectType theRenderObjectType, GameObject* theGameObject)
 {
-	PVZP_ASSERT(theCurRenderItem < MAX_RENDER_ITEMS);
+	if (theCurRenderItem >= MAX_RENDER_ITEMS)
+	{
+		PVZP_ASSERT(false);
+		return;
+	}
 	RenderItem& aRenderItem = theRenderList[theCurRenderItem];
 	aRenderItem.mRenderObjectType = theRenderObjectType;
 	aRenderItem.mZPos = theGameObject->mRenderOrder;
@@ -6041,7 +6087,11 @@ static inline void AddGameObjectRenderItemZombie(RenderItem* theRenderList, int&
 
 static inline void AddGameObjectRenderItemProjectile(RenderItem* theRenderList, int& theCurRenderItem, RenderObjectType theRenderObjectType, GameObject* theGameObject)
 {
-	PVZP_ASSERT(theCurRenderItem < MAX_RENDER_ITEMS);
+	if (theCurRenderItem >= MAX_RENDER_ITEMS)
+	{
+		PVZP_ASSERT(false);
+		return;
+	}
 	RenderItem& aRenderItem = theRenderList[theCurRenderItem];
 	aRenderItem.mRenderObjectType = theRenderObjectType;
 	aRenderItem.mZPos = theGameObject->mRenderOrder;
@@ -6052,7 +6102,11 @@ static inline void AddGameObjectRenderItemProjectile(RenderItem* theRenderList, 
 
 static inline void AddGameObjectRenderItemCoin(RenderItem* theRenderList, int& theCurRenderItem, RenderObjectType theRenderObjectType, GameObject* theGameObject)
 {
-	PVZP_ASSERT(theCurRenderItem < MAX_RENDER_ITEMS);
+	if (theCurRenderItem >= MAX_RENDER_ITEMS)
+	{
+		PVZP_ASSERT(false);
+		return;
+	}
 	RenderItem& aRenderItem = theRenderList[theCurRenderItem];
 	aRenderItem.mRenderObjectType = theRenderObjectType;
 	aRenderItem.mZPos = theGameObject->mRenderOrder;
@@ -6063,7 +6117,11 @@ static inline void AddGameObjectRenderItemCoin(RenderItem* theRenderList, int& t
 
 static inline void AddUIRenderItem(RenderItem* theRenderList, int& theCurRenderItem, RenderObjectType theRenderObjectType, int thePosZ)
 {
-	PVZP_ASSERT(theCurRenderItem < MAX_RENDER_ITEMS);
+	if (theCurRenderItem >= MAX_RENDER_ITEMS)
+	{
+		PVZP_ASSERT(false);
+		return;
+	}
 	RenderItem& aRenderItem = theRenderList[theCurRenderItem];
 	aRenderItem.mRenderObjectType = theRenderObjectType;
 	aRenderItem.mZPos = thePosZ;
@@ -6075,6 +6133,15 @@ void Board::DrawGameObjects(Graphics* g)
 {
 	RenderItem aRenderList[MAX_RENDER_ITEMS];
 	int aRenderItemCount = 0;
+	auto NextRenderItem = [&]() -> RenderItem*
+	{
+		if (aRenderItemCount >= MAX_RENDER_ITEMS)
+		{
+			PVZP_ASSERT(false);
+			return nullptr;
+		}
+		return &aRenderList[aRenderItemCount++];
+	};
 
 	{
 		for (Plant* aPlant : mPlants)
@@ -6087,20 +6154,22 @@ void Board::DrawGameObjects(Graphics* g)
 
 				if (mApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_ZEN_GARDEN && aPlant->mPottedPlantIndex != -1)
 				{
-					RenderItem& aRenderItem = aRenderList[aRenderItemCount];
-					aRenderItem.mRenderObjectType = RenderObjectType::RENDER_ITEM_PLANT_OVERLAY;
-					aRenderItem.mZPos = MakeRenderOrder(RenderLayer::RENDER_LAYER_PARTICLE, 0, mY);
-					aRenderItem.mPlant = aPlant;
-					aRenderItemCount++;
+					if (RenderItem* aRenderItem = NextRenderItem())
+					{
+						aRenderItem->mRenderObjectType = RenderObjectType::RENDER_ITEM_PLANT_OVERLAY;
+						aRenderItem->mZPos = MakeRenderOrder(RenderLayer::RENDER_LAYER_PARTICLE, 0, mY);
+						aRenderItem->mPlant = aPlant;
+					}
 				}
 
 				if ((aPlant->mSeedType == SeedType::SEED_MAGNETSHROOM || aPlant->mSeedType == SeedType::SEED_GOLD_MAGNET) && aPlant->DrawMagnetItemsOnTop())
 				{
-					RenderItem& aRenderItem = aRenderList[aRenderItemCount];
-					aRenderItem.mRenderObjectType = RenderObjectType::RENDER_ITEM_PLANT_MAGNET_ITEMS;
-					aRenderItem.mZPos = MakeRenderOrder(RenderLayer::RENDER_LAYER_TOP, 0, -1);
-					aRenderItem.mPlant = aPlant;
-					aRenderItemCount++;
+					if (RenderItem* aRenderItem = NextRenderItem())
+					{
+						aRenderItem->mRenderObjectType = RenderObjectType::RENDER_ITEM_PLANT_MAGNET_ITEMS;
+						aRenderItem->mZPos = MakeRenderOrder(RenderLayer::RENDER_LAYER_TOP, 0, -1);
+						aRenderItem->mPlant = aPlant;
+					}
 				}
 			}
 		}
@@ -6128,20 +6197,22 @@ void Board::DrawGameObjects(Graphics* g)
 
 				if (aZombie->HasShadow())
 				{
-					RenderItem& aRenderItem = aRenderList[aRenderItemCount];
-					aRenderItem.mRenderObjectType = RenderObjectType::RENDER_ITEM_ZOMBIE_SHADOW;
-					aRenderItem.mZPos = MakeRenderOrder(RenderLayer::RENDER_LAYER_GROUND, aZombie->mRow, 3);
-					aRenderItem.mZombie = aZombie;
-					aRenderItemCount++;
+					if (RenderItem* aRenderItem = NextRenderItem())
+					{
+						aRenderItem->mRenderObjectType = RenderObjectType::RENDER_ITEM_ZOMBIE_SHADOW;
+						aRenderItem->mZPos = MakeRenderOrder(RenderLayer::RENDER_LAYER_GROUND, aZombie->mRow, 3);
+						aRenderItem->mZombie = aZombie;
+					}
 				}
 
 				if (aZombie->mZombieType == ZombieType::ZOMBIE_BUNGEE)
 				{
-					RenderItem& aRenderItem = aRenderList[aRenderItemCount];
-					aRenderItem.mRenderObjectType = RenderObjectType::RENDER_ITEM_ZOMBIE_BUNGEE_TARGET;
-					aRenderItem.mZPos = MakeRenderOrder(RenderLayer::RENDER_LAYER_PROJECTILE, aZombie->mRow, 1);
-					aRenderItem.mZombie = aZombie;
-					aRenderItemCount++;
+					if (RenderItem* aRenderItem = NextRenderItem())
+					{
+						aRenderItem->mRenderObjectType = RenderObjectType::RENDER_ITEM_ZOMBIE_BUNGEE_TARGET;
+						aRenderItem->mZPos = MakeRenderOrder(RenderLayer::RENDER_LAYER_PROJECTILE, aZombie->mRow, 1);
+						aRenderItem->mZombie = aZombie;
+					}
 				}
 			}
 		}
@@ -6153,11 +6224,12 @@ void Board::DrawGameObjects(Graphics* g)
 				continue;
 			AddGameObjectRenderItemProjectile(aRenderList, aRenderItemCount, RenderObjectType::RENDER_ITEM_PROJECTILE, aProjectile);
 
-			RenderItem& aRenderItem = aRenderList[aRenderItemCount];
-			aRenderItem.mRenderObjectType = RenderObjectType::RENDER_ITEM_PROJECTILE_SHADOW;
-			aRenderItem.mZPos = MakeRenderOrder(RenderLayer::RENDER_LAYER_GROUND, aProjectile->mRow, 3);
-			aRenderItem.mProjectile = aProjectile;
-			aRenderItemCount++;
+			if (RenderItem* aRenderItem = NextRenderItem())
+			{
+				aRenderItem->mRenderObjectType = RenderObjectType::RENDER_ITEM_PROJECTILE_SHADOW;
+				aRenderItem->mZPos = MakeRenderOrder(RenderLayer::RENDER_LAYER_GROUND, aProjectile->mRow, 3);
+				aRenderItem->mProjectile = aProjectile;
+			}
 		}
 	}
 	{
@@ -6165,11 +6237,12 @@ void Board::DrawGameObjects(Graphics* g)
 		{
 			if (aLawnMower->mDead)
 				continue;
-			RenderItem& aRenderItem = aRenderList[aRenderItemCount];
-			aRenderItem.mRenderObjectType = RenderObjectType::RENDER_ITEM_MOWER;
-			aRenderItem.mZPos = aLawnMower->mRenderOrder;
-			aRenderItem.mMower = aLawnMower;
-			aRenderItemCount++;
+			if (RenderItem* aRenderItem = NextRenderItem())
+			{
+				aRenderItem->mRenderObjectType = RenderObjectType::RENDER_ITEM_MOWER;
+				aRenderItem->mZPos = aLawnMower->mRenderOrder;
+				aRenderItem->mMower = aLawnMower;
+			}
 		}
 	}
 	{
@@ -6179,11 +6252,12 @@ void Board::DrawGameObjects(Graphics* g)
 				continue;
 			if (!aParticle->mIsAttachment)
 			{
-				RenderItem& aRenderItem = aRenderList[aRenderItemCount];
-				aRenderItem.mRenderObjectType = RenderObjectType::RENDER_ITEM_PARTICLE;
-				aRenderItem.mZPos = aParticle->mRenderOrder;
-				aRenderItem.mParticleSytem = aParticle;
-				aRenderItemCount++;
+				if (RenderItem* aRenderItem = NextRenderItem())
+				{
+					aRenderItem->mRenderObjectType = RenderObjectType::RENDER_ITEM_PARTICLE;
+					aRenderItem->mZPos = aParticle->mRenderOrder;
+					aRenderItem->mParticleSytem = aParticle;
+				}
 			}
 		}
 	}
@@ -6194,11 +6268,12 @@ void Board::DrawGameObjects(Graphics* g)
 				continue;
 			if (!aReanimation->mIsAttachment)
 			{
-				RenderItem& aRenderItem = aRenderList[aRenderItemCount];
-				aRenderItem.mRenderObjectType = RenderObjectType::RENDER_ITEM_REANIMATION;
-				aRenderItem.mZPos = aReanimation->mRenderOrder;
-				aRenderItem.mReanimation = aReanimation;
-				aRenderItemCount++;
+				if (RenderItem* aRenderItem = NextRenderItem())
+				{
+					aRenderItem->mRenderObjectType = RenderObjectType::RENDER_ITEM_REANIMATION;
+					aRenderItem->mZPos = aReanimation->mRenderOrder;
+					aRenderItem->mReanimation = aReanimation;
+				}
 			}
 		}
 	}
@@ -6207,19 +6282,21 @@ void Board::DrawGameObjects(Graphics* g)
 		{
 			if (aGridItem->mDead)
 				continue;
-			RenderItem& aRenderItem = aRenderList[aRenderItemCount];
-			aRenderItem.mRenderObjectType = RenderObjectType::RENDER_ITEM_GRID_ITEM;
-			aRenderItem.mZPos = aGridItem->mRenderOrder;
-			aRenderItem.mGridItem = aGridItem;
-			aRenderItemCount++;
+			if (RenderItem* aRenderItem = NextRenderItem())
+			{
+				aRenderItem->mRenderObjectType = RenderObjectType::RENDER_ITEM_GRID_ITEM;
+				aRenderItem->mZPos = aGridItem->mRenderOrder;
+				aRenderItem->mGridItem = aGridItem;
+			}
 
 			if (mApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_ZEN_GARDEN && aGridItem->mGridItemType == GridItemType::GRIDITEM_STINKY)
 			{
-				RenderItem& aRenderItem = aRenderList[aRenderItemCount];
-				aRenderItem.mRenderObjectType = RenderObjectType::RENDER_ITEM_GRID_ITEM_OVERLAY;
-				aRenderItem.mZPos = MakeRenderOrder(RenderLayer::RENDER_LAYER_PARTICLE, 0, aGridItem->mPosY - 30.0f);
-				aRenderItem.mGridItem = aGridItem;
-				aRenderItemCount++;
+				if (RenderItem* aRenderItem = NextRenderItem())
+				{
+					aRenderItem->mRenderObjectType = RenderObjectType::RENDER_ITEM_GRID_ITEM_OVERLAY;
+					aRenderItem->mZPos = MakeRenderOrder(RenderLayer::RENDER_LAYER_PARTICLE, 0, aGridItem->mPosY - 30.0f);
+					aRenderItem->mGridItem = aGridItem;
+				}
 			}
 		}
 	}
@@ -6227,11 +6304,12 @@ void Board::DrawGameObjects(Graphics* g)
 	{
 		if (mIceTimer[i])
 		{
-			RenderItem& aRenderItem = aRenderList[aRenderItemCount];
-			aRenderItem.mRenderObjectType = RenderObjectType::RENDER_ITEM_ICE;
-			aRenderItem.mBoardGridY = i;
-			aRenderItem.mZPos = GetIceZPos(i);
-			aRenderItemCount++;
+			if (RenderItem* aRenderItem = NextRenderItem())
+			{
+				aRenderItem->mRenderObjectType = RenderObjectType::RENDER_ITEM_ICE;
+				aRenderItem->mBoardGridY = i;
+				aRenderItem->mZPos = GetIceZPos(i);
+			}
 		}
 	}
 	{
@@ -8407,7 +8485,7 @@ void Board::KeyChar(char theChar)
 
 	if (theChar == '%')
 	{
-		mApp->SwitchScreenMode(mApp->mIsWindowed, !mApp->Is3DAccelerated(), false);
+		mApp->SwitchScreenMode(!mApp->IsFullscreen(), !mApp->Is3DAccelerated(), false);
 	}
 	if (theChar == 'M')
 	{
@@ -8699,7 +8777,7 @@ int Board::LeftFogColumn()
 	if (mLevel >= 37 && mLevel <= 40)									return 4;
 	PVZP_ASSERT(false);
 
-	unreachable();
+	Sexy::Unreachable();
 }
 
 int Board::GetSeedPacketPositionX(int theIndex)
@@ -9352,7 +9430,7 @@ int Board::GetNumWavesPerSurvivalStage()
 
 	PVZP_ASSERT(false);
 
-	unreachable();
+	Sexy::Unreachable();
 }
 
 void Board::RemoveParticleByType(ParticleEffect theEffectType)
@@ -9421,7 +9499,7 @@ bool Board::CanUseGameObject(GameObjectType theGameObject)
 		return false;
 	default:
 		PVZP_ASSERT(false);
-		unreachable();
+		Sexy::Unreachable();
 	}
 }
 

@@ -19,8 +19,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __SDLMUSICINTERFACE_H__
-#define __SDLMUSICINTERFACE_H__
+#ifndef PVZP_SEXYAPPFRAMEWORK_SOUND_SDLMUSICINTERFACE_H
+#define PVZP_SEXYAPPFRAMEWORK_SOUND_SDLMUSICINTERFACE_H
 
 #include "MusicInterface.h"
 #include "OpenMptMusic.h"
@@ -66,6 +66,7 @@ public:
 
 	bool LoadMusic(int theSongId, const std::string& theFileName) override;
 	bool LoadMusicFromMemory(int theSongId, const void* theData, size_t theSize, std::string_view theExtension) override;
+	bool IsLoaded(int theSongId) override;
 	void PlayMusic(int theSongId, int theOffset = 0, bool noLoop = false) override;
 	void StopMusic(int theSongId) override;
 	void PauseMusic(int theSongId) override;
@@ -95,4 +96,4 @@ public:
 
 }
 
-#endif //__SDLMUSICINTERFACE_H__
+#endif //PVZP_SEXYAPPFRAMEWORK_SOUND_SDLMUSICINTERFACE_H

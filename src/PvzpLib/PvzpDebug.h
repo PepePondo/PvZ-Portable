@@ -19,12 +19,11 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __PVZPDEBUG_H__
-#define __PVZPDEBUG_H__
+#ifndef PVZP_PVZPLIB_PVZPDEBUG_H
+#define PVZP_PVZPLIB_PVZPDEBUG_H
 
 #include <format>
-
-#include "../SexyAppFramework/Common.h"
+#include <string_view>
 
 class PvzpHesitationBracket
 {
@@ -44,44 +43,29 @@ template<typename... Args>
 void				PvzpHesitationTrace(std::string_view, Args&&...) { ; }
 
 void				PvzpTraceMemory();
-void				PvzpAssertFailed(const char* theCondition, const char* theFile, int theLine);
-void				PvzpAssertReport(const char* theCondition, const char* theFile, int theLine, std::string_view theMsg);
+[[noreturn]] void		PvzpAssertFailed(const char* theCondition, const char* theFile, int theLine);
+[[noreturn]] void		PvzpAssertReport(const char* theCondition, const char* theFile, int theLine, std::string_view theMsg);
 void				PvzpErrorMessageBox(std::string_view theMessage, std::string_view theTitle);
 
 void*				PvzpMalloc(int theSize);
 void				PvzpFree(void* theBlock);
 
 template<typename... Args>
-void				PvzpLogLn(std::format_string<Args...> theFmt, Args&&... theArgs)
-{
-	Sexy::DispatchLogLn(Sexy::SexyLogPriority::Info, std::vformat(theFmt.get(), std::make_format_args(theArgs...)));
-}
-
-template<typename... Args>
-void				PvzpTraceWithoutSpamming(std::format_string<Args...> theFmt, Args&&... theArgs)
-{
-	static uint64_t gLastTraceTime = 0LL;
-	uint64_t aTime = std::time(nullptr);
-	if (aTime <= gLastTraceTime) // at most one trace per second
-		return;
-
-	gLastTraceTime = aTime;
-	Sexy::DispatchLogLn(Sexy::SexyLogPriority::Info, std::vformat(theFmt.get(), std::make_format_args(theArgs...)));
-}
-
-template<typename... Args>
-void				PvzpAssertFailed(const char* theCondition, const char* theFile, int theLine, std::format_string<Args...> theMsg, Args&&... theArgs)
+[[noreturn]] void		PvzpAssertFailed(const char* theCondition, const char* theFile, int theLine, std::format_string<Args...> theMsg, Args&&... theArgs)
 {
 	PvzpAssertReport(theCondition, theFile, theLine, std::vformat(theMsg.get(), std::make_format_args(theArgs...)));
 }
 
-#ifdef PVZ_DEBUG
-#define PVZP_ASSERT(condition, ...) { \
-if (!bool(condition)) { PvzpAssertFailed(""#condition, __FILE__, __LINE__, ##__VA_ARGS__); \
-PvzpTraceMemory(); }\
-}
+#ifdef PVZP_DEBUG
+#define PVZP_ASSERT(condition, ...) \
+	do { \
+		if (!static_cast<bool>(condition)) { \
+			PvzpAssertFailed(#condition, __FILE__, __LINE__ __VA_OPT__(,) __VA_ARGS__); \
+			PvzpTraceMemory(); \
+		} \
+	} while (false)
 #else
-#define PVZP_ASSERT(condition, ...)
+#define PVZP_ASSERT(...) ((void)0)
 #endif
 
 #endif

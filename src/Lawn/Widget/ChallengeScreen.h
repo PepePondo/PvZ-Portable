@@ -19,8 +19,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __CHALLENGESCREEN_H__
-#define __CHALLENGESCREEN_H__
+#ifndef PVZP_LAWN_WIDGET_CHALLENGESCREEN_H
+#define PVZP_LAWN_WIDGET_CHALLENGESCREEN_H
 
 #include "../../ConstEnums.h"
 #include "widget/Dialog.h"
@@ -58,7 +58,7 @@ public:
 	float                       mLockShakeY;
 	bool                        mLimboPageUnlocked;
 	int                         mClickCount;
-	uint                        mLastClickUpdateCnt;
+	uint32_t                    mLastClickUpdateCnt;
 
 public:
 	ChallengeScreen(LawnApp* theApp, ChallengePage thePage);

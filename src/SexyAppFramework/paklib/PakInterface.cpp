@@ -26,7 +26,7 @@
 #include <filesystem>
 #include "Common.h"
 #include "PakInterface.h"
-#include "fcaseopen/fcaseopen.h"
+#include "misc/Buffer.h"
 
 enum
 {
@@ -43,44 +43,38 @@ PakInterface::~PakInterface()
 {
 }
 
-// Normalize path for pak lookup.
+// Normalize path for pak lookup: forward slashes, lexically resolved, relative to resource folder.
 std::string PakInterface::NormalizePakPath(std::string_view theFileName)
 {
-	std::filesystem::path aFilePath = Sexy::PathFromU8(theFileName);
-
-	// Make rooted paths relative to resource folder.
-	if (Sexy::IsPathRooted(theFileName))
+	if (Sexy::IsPathRooted(theFileName) && !Sexy::GetResourceFolder().empty())
 	{
-		const std::string& aResourceFolder = Sexy::GetResourceFolder();
-		if (!aResourceFolder.empty())
-		{
-			std::filesystem::path aResPath = Sexy::PathFromU8(aResourceFolder);
-			auto [aResEnd, aFileIt] = std::mismatch(aResPath.begin(), aResPath.end(),
-												   aFilePath.begin(), aFilePath.end());
-			if (aResEnd == aResPath.end())
-			{
-				std::filesystem::path aRelativePath;
-				for (; aFileIt != aFilePath.end(); ++aFileIt)
-					aRelativePath /= *aFileIt;
-				aFilePath = aRelativePath;
-			}
-		}
+		const auto aResourceRoot = Sexy::PathFromU8(Sexy::GetResourceFolder());
+		const auto aRel = Sexy::PathFromU8(theFileName).lexically_normal().lexically_relative(aResourceRoot);
+		if (!aRel.empty() && *aRel.begin() != "..")
+			return Sexy::CanonicalizePath(Sexy::PathToU8(aRel));
 	}
 
-	std::string aResult = Sexy::PathToU8(aFilePath.lexically_normal());
+	return Sexy::CanonicalizePath(theFileName);
+}
 
-	if (aResult.size() >= 2 && aResult[0] == '.' && aResult[1] == '/')
-		aResult = aResult.substr(2);
+const PakRecord* PakInterface::FindRecord(std::string_view theFileName) const
+{
+	if (theFileName.empty())
+		return nullptr;
 
-	std::transform(aResult.begin(), aResult.end(), aResult.begin(),
-				   [](uint8_t c) { return std::toupper(c); });
+	if (Sexy::IsCanonicalRelativePath(theFileName))
+	{
+		auto anItr = mPakRecordMap.find(theFileName);
+		return anItr != mPakRecordMap.end() ? &anItr->second : nullptr;
+	}
 
-	return aResult;
+	auto anItr = mPakRecordMap.find(NormalizePakPath(theFileName));
+	return anItr != mPakRecordMap.end() ? &anItr->second : nullptr;
 }
 
 bool PakInterface::AddPakFile(const std::string& theFileName)
 {
-	FILE *aFileHandle = fcaseopen(theFileName.c_str(), "rb");
+	FILE *aFileHandle = Sexy::OpenResourceFile(theFileName, "rb");
 	if (!aFileHandle)
 		return false;
 
@@ -88,14 +82,14 @@ bool PakInterface::AddPakFile(const std::string& theFileName)
 	size_t aFileSize = ftell(aFileHandle);
 	fseek(aFileHandle, 0, SEEK_SET);
 
-#ifdef LOW_MEMORY
+#ifdef PVZP_LOW_MEMORY
 	mPakCollectionList.emplace_back(aFileHandle);
 #else
 	mPakCollectionList.emplace_back(aFileSize);
 #endif
 	PakCollection* aPakCollection = &mPakCollectionList.back();
 
-#ifndef LOW_MEMORY
+#ifndef PVZP_LOW_MEMORY
 	if (fread(aPakCollection->mDataPtr, 1, aFileSize, aFileHandle) != aFileSize)
 	{
 		fclose(aFileHandle);
@@ -114,12 +108,12 @@ bool PakInterface::AddPakFile(const std::string& theFileName)
 	aPakRecord->mCollection = aPakCollection;
 	aPakRecord->mFileName = aPakKey;
 	aPakRecord->mStartPos = 0;
-	aPakRecord->mSize = aFileSize;
+	aPakRecord->mSize = static_cast<int>(aFileSize);
 
 	PFILE* aFP = FOpen(theFileName.c_str(), "rb");
 	if (aFP == nullptr)
 	{
-#ifdef LOW_MEMORY
+#ifdef PVZP_LOW_MEMORY
 		if (aEmplaceResult.second)
 		{
 			mPakRecordMap.erase(aPakKey);
@@ -135,7 +129,7 @@ bool PakInterface::AddPakFile(const std::string& theFileName)
 	if (aMagic != 0xBAC04AC0)
 	{
 		FClose(aFP);
-#ifdef LOW_MEMORY
+#ifdef PVZP_LOW_MEMORY
 		if (aEmplaceResult.second)
 		{
 			mPakRecordMap.erase(aPakKey);
@@ -151,7 +145,7 @@ bool PakInterface::AddPakFile(const std::string& theFileName)
 	if (aVersion > 0)
 	{
 		FClose(aFP);
-#ifdef LOW_MEMORY
+#ifdef PVZP_LOW_MEMORY
 		if (aEmplaceResult.second)
 		{
 			mPakRecordMap.erase(aPakKey);
@@ -165,7 +159,7 @@ bool PakInterface::AddPakFile(const std::string& theFileName)
 	for (;;)
 	{
 		uint8_t aFlags = 0;
-		int aCount = FRead(&aFlags, 1, 1, aFP);
+		size_t aCount = FRead(&aFlags, 1, 1, aFP);
 		if ((aFlags & FILEFLAGS_END) || (aCount == 0))
 			break;
 
@@ -181,12 +175,6 @@ bool PakInterface::AddPakFile(const std::string& theFileName)
 		int64_t aFileTime;
 		FRead(&aFileTime, sizeof(int64_t), 1, aFP);
 		aFileTime = static_cast<int64_t>(Sexy::FromLE64(static_cast<uint64_t>(aFileTime)));
-
-		for (int i = 0; i < aNameWidth; i++)
-		{
-			if (aName[i] == '\\')
-				aName[i] = '/';
-		}
 
 		std::string aKey = NormalizePakPath(aName);
 		auto aRecordItr = mPakRecordMap.emplace(aKey, PakRecord()).first;
@@ -214,17 +202,18 @@ bool PakInterface::AddPakFile(const std::string& theFileName)
 
 PFILE* PakInterface::FOpen(const char* theFileName, const char* anAccess)
 {
-	if ((strcasecmp(anAccess, "r") == 0) || (strcasecmp(anAccess, "rb") == 0) || (strcasecmp(anAccess, "rt") == 0))
+	if (theFileName == nullptr || anAccess == nullptr)
+		return nullptr;
+
+	if (Sexy::StrEqualsIgnoreCase(anAccess, "r") || Sexy::StrEqualsIgnoreCase(anAccess, "rb") || Sexy::StrEqualsIgnoreCase(anAccess, "rt"))
 	{
-		std::string aKey = NormalizePakPath(theFileName);
-		auto anItr = mPakRecordMap.find(aKey);
-		if (anItr != mPakRecordMap.end())
+		if (const PakRecord* aRecord = FindRecord(theFileName))
 		{
 			PFILE* aPFP = new PFILE;
-			aPFP->mRecord = &anItr->second;
+			aPFP->mRecord = aRecord;
 			aPFP->mPos = 0;
 			aPFP->mFP = nullptr;
-#ifdef LOW_MEMORY
+#ifdef PVZP_LOW_MEMORY
 			aPFP->mBufferStart = 0;
 			aPFP->mBufferLen = 0;
 #endif
@@ -232,17 +221,7 @@ PFILE* PakInterface::FOpen(const char* theFileName, const char* anAccess)
 		}
 	}
 
-	const std::string& aResourceBase = Sexy::GetResourceFolder();
-	FILE* aFP = nullptr;
-	if (!aResourceBase.empty() && !Sexy::IsPathRooted(theFileName))
-	{
-		aFP = fcaseopenat(aResourceBase.c_str(), theFileName, anAccess);
-	}
-	else
-	{
-		aFP = fcaseopen(theFileName, anAccess);
-	}
-
+	FILE* aFP = Sexy::OpenResourceFile(theFileName, anAccess);
 	if (aFP == nullptr)
 		return nullptr;
 
@@ -250,7 +229,7 @@ PFILE* PakInterface::FOpen(const char* theFileName, const char* anAccess)
 	aPFP->mRecord = nullptr;
 	aPFP->mPos = 0;
 	aPFP->mFP = aFP;
-#ifdef LOW_MEMORY
+#ifdef PVZP_LOW_MEMORY
 	aPFP->mBufferStart = 0;
 	aPFP->mBufferLen = 0;
 #endif
@@ -269,15 +248,16 @@ int PakInterface::FSeek(PFILE* theFile, long theOffset, int theOrigin)
 {
 	if (theFile->mRecord != nullptr)
 	{
+		const int anOffset = static_cast<int>(theOffset);
 		if (theOrigin == SEEK_SET)
-			theFile->mPos = theOffset;
+			theFile->mPos = anOffset;
 		else if (theOrigin == SEEK_END)
-			theFile->mPos = theFile->mRecord->mSize - theOffset;
+			theFile->mPos = theFile->mRecord->mSize - anOffset;
 		else if (theOrigin == SEEK_CUR)
-			theFile->mPos += theOffset;
+			theFile->mPos += anOffset;
 
 		theFile->mPos = std::clamp(theFile->mPos, 0, theFile->mRecord->mSize);
-#ifdef LOW_MEMORY
+#ifdef PVZP_LOW_MEMORY
 		theFile->mBufferLen = 0;
 #endif
 		return 0;
@@ -291,12 +271,12 @@ int PakInterface::FTell(PFILE* theFile)
 	if (theFile->mRecord != nullptr)
 		return theFile->mPos;
 	else
-		return ftell(theFile->mFP);
+		return static_cast<int>(ftell(theFile->mFP));
 }
 
 static size_t ReadRecordBytes(PFILE* theFile, void* thePtr, int theSize)
 {
-#ifdef LOW_MEMORY
+#ifdef PVZP_LOW_MEMORY
 	if (theSize >= PFILE::BUFFER_SIZE)
 	{
 		int aSizeBytes = std::min(theSize, theFile->mRecord->mSize - theFile->mPos);
@@ -377,38 +357,31 @@ int PakInterface::UnGetC(int theChar, PFILE* theFile)
 	return ungetc(theChar, theFile->mFP);
 }
 
-char* PakInterface::FGetS(char* thePtr, int theSize, PFILE* theFile)
+bool Sexy::ReadAssetFile(const std::string& theFileName, Buffer* theBuffer)
 {
-	if (theFile->mRecord != nullptr)
-	{
-		int anIdx = 0;
-		while (anIdx < theSize - 1) // fgets semantics: at most theSize-1 chars plus the NUL
-		{
-			if (theFile->mPos >= theFile->mRecord->mSize)
-			{
-				if (anIdx == 0)
-					return nullptr;
-				break;
-			}
-			char aChar;
-			if (ReadRecordBytes(theFile, &aChar, 1) == 0)
-				break;
-			if (aChar != '\r')
-				thePtr[anIdx++] = aChar;
-			if (aChar == '\n')
-				break;
-		}
-		thePtr[anIdx] = 0;
-		return thePtr;
-	}
+	auto aFile = OpenPakFile(theFileName.c_str(), "rb");
+	if (!aFile)
+		return false;
 
-	return fgets(thePtr, theSize, theFile->mFP);
+	gPakInterface->FSeek(aFile.get(), 0, SEEK_END);
+	const int aSize = gPakInterface->FTell(aFile.get());
+	if (aSize < 0)
+		return false;
+	gPakInterface->FSeek(aFile.get(), 0, SEEK_SET);
+
+	theBuffer->Clear();
+	if (aSize == 0)
+		return true;
+
+	ByteVector aData(aSize);
+	if (gPakInterface->FRead(aData.data(), 1, aSize, aFile.get()) != static_cast<size_t>(aSize))
+		return false;
+	theBuffer->SetData(aData.data(), aSize);
+	return true;
 }
 
-int PakInterface::FEof(PFILE* theFile)
+bool Sexy::ReadAssetString(const std::string& theFileName, std::string* theString)
 {
-	if (theFile->mRecord != nullptr)
-		return theFile->mPos >= theFile->mRecord->mSize;
-	else
-		return feof(theFile->mFP);
+	Buffer aBuffer;
+	return ReadAssetFile(theFileName, &aBuffer) && aBuffer.ToUTF8String(theString);
 }

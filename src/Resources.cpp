@@ -21,6 +21,7 @@
 
 #include <map>
 #include <cstring>
+#include <cstdint>
 #include "Resources.h"
 #include "misc/ResourceManager.h"
 
@@ -60,7 +61,7 @@ bool Sexy::ExtractResourcesByName(ResourceManager* theResourceManager, const cha
 	if (!strcmp(theName, "LoadingImages")) return ExtractLoadingImagesResources(theResourceManager);
 	if (!strcmp(theName, "LoadingSounds")) return ExtractLoadingSoundsResources(theResourceManager);
 
-	unreachable();
+	return false;
 }
 
 // DelayLoad_Almanac Resources

@@ -22,8 +22,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __WIDGETCONTAINER_H__
-#define __WIDGETCONTAINER_H__
+#ifndef PVZP_SEXYAPPFRAMEWORK_WIDGET_WIDGETCONTAINER_H
+#define PVZP_SEXYAPPFRAMEWORK_WIDGET_WIDGETCONTAINER_H
 
 #include "Common.h"
 #include "misc/Rect.h"
@@ -48,8 +48,8 @@ public:
 
 	bool					mUpdateIteratorModified;
 	WidgetList::iterator	mUpdateIterator;
-	uint					mLastWMUpdateCount;
-	uint					mUpdateCnt;
+	uint32_t				mLastWMUpdateCount;
+	uint32_t				mUpdateCnt;
 	bool					mDirty;
 	int						mX;
 	int						mY;
@@ -98,7 +98,6 @@ public:
 
 	virtual void			Update();
 	virtual void			UpdateAll(ModalFlags* theFlags);
-	virtual void			UpdateFAll(ModalFlags* theFlags, float theFrac);
 	virtual void			Draw(Graphics* g);
 	virtual void			DrawAll(ModalFlags* theFlags, Graphics* g);
 	virtual void			SysColorChangedAll();
@@ -107,4 +106,4 @@ public:
 
 };
 
-#endif //__WIDGETCONTAINER_H__
+#endif //PVZP_SEXYAPPFRAMEWORK_WIDGET_WIDGETCONTAINER_H

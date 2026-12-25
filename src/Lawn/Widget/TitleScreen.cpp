@@ -23,18 +23,19 @@
 #include "widget/HyperlinkWidget.h"
 #include "widget/WidgetManager.h"
 #include "graphics/ImageFont.h"
-#include "sound/SoundManager.h"
 #include "../../LawnApp.h"
 #include "../../Resources.h"
 #include "../../PvzpLib/PvzpCommon.h"
+#include "../../PvzpLib/PvzpLog.h"
 #include "misc/SexyMatrix.h"
 #include "../../PvzpLib/PvzpStringFile.h"
 #include "../../PvzpLib/EffectSystem.h"
-#include "../../PvzpLib/PvzpDebug.h"
 #include "../../PvzpLib/Reanimator.h"
 #include "../../GameConstants.h"
 #include "../System/Music.h"
 #include <algorithm>
+#include <memory>
+#include <iterator>
 
 TitleScreen::TitleScreen(LawnApp* theApp)
 {
@@ -68,7 +69,7 @@ TitleScreen::TitleScreen(LawnApp* theApp)
 
 TitleScreen::~TitleScreen()
 {
-#ifdef LOW_MEMORY
+#ifdef PVZP_LOW_MEMORY
 	// Selectively delete only title-screen-specific resources from LoaderBar group.
 	mApp->mResourceManager->DeleteImage("IMAGE_LOADBAR_DIRT");
 	mApp->mResourceManager->DeleteImage("IMAGE_LOADBAR_GRASS");
@@ -200,7 +201,7 @@ void TitleScreen::Draw(Graphics* g)
 		SexyTransform2D aTransform;
 		PvzpScaleRotateTransformMatrix(aTransform, aGrassX + 11.0f + aRollLen, aGrassY - 3.0f - 35.0f * aScale + 35.0f, aRotation, aScale, aScale);
 		Rect aSrcRect(0, 0, IMAGE_REANIM_SODROLLCAP->mWidth, IMAGE_REANIM_SODROLLCAP->mHeight);
-		PvzpBltMatrix(g, IMAGE_REANIM_SODROLLCAP, aTransform, g->mClipRect, Color::White, g->mDrawMode, aSrcRect);
+		PvzpBltMatrix(g, IMAGE_REANIM_SODROLLCAP, aTransform, g->mClipRect, Color::White, g->mDrawMode, aSrcRect, g->mFilter);
 	}
 
 	for (Reanimation* aReanim : mApp->mEffectSystem->mReanimationHolder->mReanimations)
@@ -450,7 +451,7 @@ void TitleScreen::Update()
 		mTotalBarWidth * 0.91f
 	};
 
-	for (size_t i = 0; i < LENGTH(aTriggerPoint); i++)
+	for (size_t i = 0; i < std::size(aTriggerPoint); i++)
 	{
 		if (aPrevWidth < aTriggerPoint[i] && mCurBarWidth >= aTriggerPoint[i])
 		{

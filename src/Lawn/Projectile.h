@@ -19,18 +19,19 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __PROJECTILE_H__
-#define __PROJECTILE_H__
+#ifndef PVZP_LAWN_PROJECTILE_H
+#define PVZP_LAWN_PROJECTILE_H
 
 #include <cstdint>
 #include "../ConstEnums.h"
+#include "misc/Rect.h"
 #include "GameObject.h"
 
 class Plant;
 class Zombie;
 namespace Sexy
 {
-	class Graphics;
+class Graphics;
 };
 using namespace Sexy;
 

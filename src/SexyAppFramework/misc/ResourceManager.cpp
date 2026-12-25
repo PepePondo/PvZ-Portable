@@ -25,11 +25,15 @@
 #include <memory>
 #include <cassert>
 #include <format>
+#include <cstring>
+#include <utility>
+#include <cstdint>
+#include <algorithm>
 #include "ResourceManager.h"
+#include "FileSystem.h"
 #include "XMLParser.h"
 #include "sound/SoundManager.h"
-#include "graphics/GLImage.h"
-#include "graphics/GLInterface.h"
+#include "graphics/MemoryImage.h"
 #include "graphics/ImageFont.h"
 #include "imagelib/ImageLib.h"
 //#define SEXY_PERF_ENABLED
@@ -103,6 +107,12 @@ void ResourceManager::DeleteResources(const std::string &theGroup)
 	DeleteResources(mImageMap,theGroup);
 	DeleteResources(mSoundMap,theGroup);
 	DeleteResources(mFontMap,theGroup);
+#ifdef PVZP_LOW_MEMORY
+	if (theGroup.empty())
+		mGroupRefCounts.clear();
+	else
+		mGroupRefCounts.erase(theGroup);
+#endif
 	mLoadedGroups.erase(theGroup);
 }
 
@@ -111,13 +121,55 @@ void ResourceManager::DeleteSound(const std::string &theName)
 	ReplaceSound(theName, -1);
 }
 
-void ResourceManager::ReleaseTrackedResources(std::vector<std::string>& theNames)
+bool ResourceManager::AcquireGroup(const std::string& theGroup)
 {
-#ifdef LOW_MEMORY
-	for (const std::string& aName : theNames)
-		DeleteResources(aName);
+#ifdef PVZP_LOW_MEMORY
+	if (IsGroupLoaded(theGroup))
+	{
+		auto anItr = mGroupRefCounts.find(theGroup);
+		if (anItr != mGroupRefCounts.end() && anItr->second > 0)
+			++anItr->second;
+		return true;
+	}
+#else
+	if (IsGroupLoaded(theGroup))
+		return true;
 #endif
-	theNames.clear();
+	if (!LoadResources(theGroup))
+		return false;
+#ifdef PVZP_LOW_MEMORY
+	mGroupRefCounts[theGroup] = 1;
+#endif
+	return true;
+}
+
+void ResourceManager::ReleaseGroup(const std::string& theGroup)
+{
+#ifdef PVZP_LOW_MEMORY
+	auto anItr = mGroupRefCounts.find(theGroup);
+	if (anItr != mGroupRefCounts.end() && anItr->second > 0 && --anItr->second == 0)
+		DeleteResources(theGroup);
+#endif
+}
+
+bool ResourceGroupTracker::Acquire(const std::string& theGroup)
+{
+	for (const std::string& aHeld : mGroups)
+		if (Sexy::StrEqualsIgnoreCase(aHeld, theGroup))
+			return true;
+	if (gSexyAppBase == nullptr || gSexyAppBase->mResourceManager == nullptr ||
+		!gSexyAppBase->mResourceManager->AcquireGroup(theGroup))
+		return false;
+	mGroups.push_back(theGroup);
+	return true;
+}
+
+void ResourceGroupTracker::Release()
+{
+	if (gSexyAppBase != nullptr && gSexyAppBase->mResourceManager != nullptr)
+		for (const std::string& aGroup : mGroups)
+			gSexyAppBase->mResourceManager->ReleaseGroup(aGroup);
+	mGroups.clear();
 }
 
 void ResourceManager::DeleteExtraImageBuffers(const std::string &theGroup)
@@ -331,10 +383,10 @@ bool ResourceManager::ParseImageResource(XMLElement &theElement)
 	{
 		const char *aType = anItr->second.c_str();
 
-		if (strcasecmp(aType,"none")==0) anAnimType = AnimType_None;
-		else if (strcasecmp(aType,"once")==0) anAnimType = AnimType_Once;
-		else if (strcasecmp(aType,"loop")==0) anAnimType = AnimType_Loop;
-		else if (strcasecmp(aType,"pingpong")==0) anAnimType = AnimType_PingPong;
+		if (Sexy::StrEqualsIgnoreCase(aType, "none")) anAnimType = AnimType_None;
+		else if (Sexy::StrEqualsIgnoreCase(aType, "once")) anAnimType = AnimType_Once;
+		else if (Sexy::StrEqualsIgnoreCase(aType, "loop")) anAnimType = AnimType_Loop;
+		else if (Sexy::StrEqualsIgnoreCase(aType, "pingpong")) anAnimType = AnimType_PingPong;
 		else
 		{
 			Fail("Invalid animation type.");
@@ -599,7 +651,7 @@ bool ResourceManager::ReparseResourcesFile(const std::string& theFilename)
 	return aResult;
 }
 
-bool ResourceManager::LoadAlphaGridImage(ImageRes *theRes, GLImage *theImage)
+bool ResourceManager::LoadAlphaGridImage(ImageRes *theRes, MemoryImage *theImage)
 {
 	ImageLib::Image* anAlphaImage = ImageLib::GetImage(theRes->mAlphaGridImage,true);
 	if (anAlphaImage==nullptr)
@@ -617,7 +669,7 @@ bool ResourceManager::LoadAlphaGridImage(ImageRes *theRes, GLImage *theImage)
 	if (anAlphaImage->mWidth!=aCelWidth || anAlphaImage->mHeight!=aCelHeight)
 		return Fail(std::format("GridAlphaImage size mismatch between {} and {}", theRes->mPath, theRes->mAlphaGridImage));
 
-	uint32_t *aMasterRowPtr = theImage->mBits.get();
+	uint32_t *aMasterRowPtr = theImage->GetBits();
 	for (int i=0; i < aNumRows; i++)
 	{
 		uint32_t *aMasterColPtr = aMasterRowPtr;
@@ -646,7 +698,7 @@ bool ResourceManager::LoadAlphaGridImage(ImageRes *theRes, GLImage *theImage)
 	return true;
 }
 
-bool ResourceManager::LoadAlphaImage(ImageRes *theRes, GLImage *theImage)
+bool ResourceManager::LoadAlphaImage(ImageRes *theRes, MemoryImage *theImage)
 {
 	SEXY_PERF_BEGIN("ResourceManager::GetImage");
 	ImageLib::Image* anAlphaImage = ImageLib::GetImage(theRes->mAlphaImage,true);
@@ -660,7 +712,7 @@ bool ResourceManager::LoadAlphaImage(ImageRes *theRes, GLImage *theImage)
 	if (anAlphaImage->mWidth!=theImage->mWidth || anAlphaImage->mHeight!=theImage->mHeight)
 		return Fail(std::format("AlphaImage size mismatch between {} and {}", theRes->mPath, theRes->mAlphaImage));
 
-	uint32_t* aBits1 = theImage->mBits.get();
+	uint32_t* aBits1 = theImage->GetBits();
 	uint32_t* aBits2 = anAlphaImage->mBits.get();
 	int aSize = theImage->mWidth*theImage->mHeight;
 
@@ -685,67 +737,65 @@ bool ResourceManager::DoLoadImage(ImageRes *theRes)
 	//SEXY_PERF_END("ResourceManager:GetImage");
 
 	bool isNew;
-	ImageLib::gAlphaComposeColor = theRes->mAlphaColor;
-	SharedImageRef aSharedImageRef = gSexyAppBase->GetSharedImage(theRes->mPath, theRes->mVariant, &isNew);
-	ImageLib::gAlphaComposeColor = 0xFFFFFF;
+	SharedImageRef aSharedImageRef = gSexyAppBase->GetSharedImage(theRes->mPath, theRes->mVariant, &isNew, theRes->mAlphaColor);
 
-	GLImage* aGLImage = (GLImage*) aSharedImageRef;
+	MemoryImage* aMemoryImage = aSharedImageRef;
 
-	if (aGLImage == nullptr)
+	if (aMemoryImage == nullptr)
 		return Fail(std::format("Failed to load image: {}", theRes->mPath));
 
 	if (isNew)
 	{
 		if (!theRes->mAlphaImage.empty())
 		{
-			if (!LoadAlphaImage(theRes, aSharedImageRef))
+			if (!LoadAlphaImage(theRes, aMemoryImage))
 				return false;
 		}
 
 		if (!theRes->mAlphaGridImage.empty())
 		{
-			if (!LoadAlphaGridImage(theRes, aSharedImageRef))
+			if (!LoadAlphaGridImage(theRes, aMemoryImage))
 				return false;
 		}
 	}
 
-	aGLImage->CommitBits();
+	aMemoryImage->CommitBits();
 	theRes->mImage = aSharedImageRef;
-#ifndef LOW_MEMORY
-	aGLImage->mPurgeBits = theRes->mPurgeBits;
+#ifndef PVZP_LOW_MEMORY
+	aMemoryImage->mPurgeBits = theRes->mPurgeBits;
 #endif
 
 	if (theRes->mDDSurface)
 	{
 		SEXY_PERF_BEGIN("ResourceManager:DDSurface");
 
-		aGLImage->CommitBits();
+		aMemoryImage->CommitBits();
 
-		if (!aGLImage->mHasAlpha)
+		if (!aMemoryImage->mHasAlpha)
 		{
-			aGLImage->mPurgeBits = true;
+			aMemoryImage->mPurgeBits = true;
 		}
 
 		SEXY_PERF_END("ResourceManager:DDSurface");
 	}
 
 	if (theRes->mA4R4G4B4)
-		aGLImage->mRenderFlags |= RenderImageFlag_UseA4R4G4B4;
+		aMemoryImage->mRenderFlags |= RenderImageFlag_UseA4R4G4B4;
 
 	if (theRes->mA8R8G8B8)
-		aGLImage->mRenderFlags |= RenderImageFlag_UseA8R8G8B8;
+		aMemoryImage->mRenderFlags |= RenderImageFlag_UseA8R8G8B8;
 
 	if (theRes->mMinimizeSubdivisions)
-		aGLImage->mRenderFlags |= RenderImageFlag_MinimizeNumSubdivisions;
+		aMemoryImage->mRenderFlags |= RenderImageFlag_MinimizeNumSubdivisions;
 
 	if (theRes->mAnimInfo.mAnimType != AnimType_None)
-		aGLImage->mAnimInfo = std::make_unique<AnimInfo>(theRes->mAnimInfo);
+		aMemoryImage->mAnimInfo = std::make_unique<AnimInfo>(theRes->mAnimInfo);
 
-	aGLImage->mNumRows = theRes->mRows;
-	aGLImage->mNumCols = theRes->mCols;
+	aMemoryImage->mNumRows = theRes->mRows;
+	aMemoryImage->mNumCols = theRes->mCols;
 
-	if (aGLImage->mPurgeBits)
-		aGLImage->PurgeBits();
+	if (aMemoryImage->mPurgeBits)
+		aMemoryImage->PurgeBits();
 
 	ResourceLoadedHook(theRes);
 	return true;
@@ -763,7 +813,7 @@ SharedImageRef ResourceManager::LoadImage(const std::string &theName)
 		return nullptr;
 
 	ImageRes *aRes = (ImageRes*)anItr->second.get();
-	if ((GLImage*) aRes->mImage != nullptr)
+	if (static_cast<Image*>(aRes->mImage) != nullptr)
 		return aRes->mImage;
 
 	if (aRes->mFromProgram)
@@ -905,7 +955,7 @@ bool ResourceManager::LoadNextResource()
 			case ResType_Image:
 			{
 				ImageRes *anImageRes = (ImageRes*)aRes;
-				if ((GLImage*)anImageRes->mImage!=nullptr)
+				if (static_cast<Image*>(anImageRes->mImage) != nullptr)
 					continue;
 
 				return DoLoadImage(anImageRes);
@@ -997,7 +1047,7 @@ bool ResourceManager::LoadResources(const std::string &theGroup)
 int	ResourceManager::GetNumResources(const std::string &theGroup, ResMap &theMap)
 {
 	if (theGroup.empty())
-		return theMap.size();
+		return static_cast<int>(theMap.size());
 
 	int aCount = 0;
 	for (ResMap::iterator anItr = theMap.begin(); anItr != theMap.end(); ++anItr)

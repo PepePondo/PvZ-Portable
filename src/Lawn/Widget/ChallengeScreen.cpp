@@ -29,12 +29,12 @@
 #include "../../PvzpLib/PvzpDebug.h"
 #include "../../PvzpLib/PvzpFoley.h"
 #include "../../PvzpLib/PvzpCommon.h"
-#include "misc/Debug.h"
 #include "../../PvzpLib/PvzpStringFile.h"
 #include "widget/WidgetManager.h"
 #include <SDL3/SDL.h>
 #include <algorithm>
 #include <format>
+#include <memory>
 
 constinit const ChallengeDefinition gChallengeDefs[NUM_CHALLENGE_MODES] = {
 	{ .mChallengeMode = GameMode::GAMEMODE_SURVIVAL_NORMAL_STAGE_1, .mChallengeIconIndex = 0, .mPage = ChallengePage::CHALLENGE_PAGE_SURVIVAL, .mRow = 0, .mCol = 0, .mChallengeName = "[SURVIVAL_DAY_NORMAL]" },
@@ -125,10 +125,7 @@ ChallengeScreen::ChallengeScreen(LawnApp* theApp, ChallengePage thePage)
 	mLimboPageUnlocked = false;
 	mClickCount = 0;
 	mLastClickUpdateCnt = 0;
-	mLoadedResourceNames.push_back("DelayLoad_ChallengeScreen");
-
-	for (std::string& resource : mLoadedResourceNames)
-		PvzpLoadResources(resource.c_str());
+	mResourceGroups.Acquire("DelayLoad_ChallengeScreen");
 
 	mBackButton = MakeNewButton(ChallengeScreen::ChallengeScreen_Back, this, "[BACK_TO_MENU]", nullptr, Sexy::IMAGE_SEEDCHOOSER_BUTTON2,
 		Sexy::IMAGE_SEEDCHOOSER_BUTTON2_GLOW, Sexy::IMAGE_SEEDCHOOSER_BUTTON2_GLOW);
@@ -349,7 +346,7 @@ int ChallengeScreen::MoreTrophiesNeeded(int theChallengeIndex)
 		}
 	}
 
-	unreachable();
+	Sexy::Unreachable();
 }
 
 void ChallengeScreen::UpdateButtons()
@@ -494,8 +491,8 @@ void ChallengeScreen::DrawButton(Graphics* g, int theChallengeIndex)
 						aSplitBytePos = aFallbackSpacePos;
 				}
 
-				int aLine1Len;
-				int aLine2Len;
+				size_t aLine1Len;
+				size_t aLine2Len;
 				if (aSplitBytePos != std::string::npos)
 				{
 					aLine1Len = aSplitBytePos;
@@ -512,7 +509,7 @@ void ChallengeScreen::DrawButton(Graphics* g, int theChallengeIndex)
 				PvzpDrawString(g, std::string_view(aName).substr(0, aLine1Len), aPosX + 52, aPosY + 88, Sexy::FONT_BRIANNETOD12, aTextColor, DS_ALIGN_CENTER);
 				if (aLine2Len > 0)
 				{
-					const int aLine2Offset = (aName[aSplitBytePos] == ' ') ? aSplitBytePos + 1 : aSplitBytePos;
+					const size_t aLine2Offset = (aName[aSplitBytePos] == ' ') ? aSplitBytePos + 1 : aSplitBytePos;
 					PvzpDrawString(g, std::string_view(aName).substr(aLine2Offset, aLine2Len), aPosX + 52, aPosY + 102, Sexy::FONT_BRIANNETOD12, aTextColor, DS_ALIGN_CENTER);
 				}
 			}
@@ -753,10 +750,10 @@ void ChallengeScreen::MouseDown(int x, int y, int theClickCount)
 	if (mLimboPageUnlocked)
 		return;
 
-	constexpr uint MAX_GAP_TICKS = 20; // 200 ms at 100 update ticks/sec
+	constexpr uint32_t MAX_GAP_TICKS = 20; // 200 ms at 100 update ticks/sec
 	constexpr int CLICKS_NEEDED = 5;
 
-	uint aNow = mApp->mUpdateCount;
+	uint32_t aNow = mApp->mUpdateCount;
 	if (aNow - mLastClickUpdateCnt > MAX_GAP_TICKS)
 		mClickCount = 0;
 	mLastClickUpdateCnt = aNow;

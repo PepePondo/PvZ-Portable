@@ -22,14 +22,15 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __IMAGEFONT_H__
-#define __IMAGEFONT_H__
+#ifndef PVZP_SEXYAPPFRAMEWORK_GRAPHICS_IMAGEFONT_H
+#define PVZP_SEXYAPPFRAMEWORK_GRAPHICS_IMAGEFONT_H
 
 #include "Font.h"
 #include "misc/DescParser.h"
 #include "SexyAppBase.h"
 #include "SharedImage.h"
 #include <atomic>
+#include <memory>
 
 namespace Sexy
 {
@@ -79,7 +80,6 @@ public:
 	int						mDefaultHeight; // Max height of font character image rects
 	int						mLineSpacingOffset; // This plus height should get added between lines
 	int						mBaseOrder;
-	bool					mUseAlphaCorrection;
 
 public:
 	FontLayer(FontData* theFontData);
@@ -154,7 +154,6 @@ public:
 	int						mSrc[4];
 	int						mMode;
 	Color					mColor;
-	bool					mUseAlphaCorrection;
 	RenderCommand*			mNext;
 };
 
@@ -209,4 +208,4 @@ public:
 
 }
 
-#endif //__IMAGEFONT_H__
+#endif //PVZP_SEXYAPPFRAMEWORK_GRAPHICS_IMAGEFONT_H

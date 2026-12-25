@@ -19,29 +19,26 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __EFFECTSYSTEM_H__
-#define __EFFECTSYSTEM_H__
+#ifndef PVZP_PVZPLIB_EFFECTSYSTEM_H
+#define PVZP_PVZPLIB_EFFECTSYSTEM_H
 
 #include <cstdint>
 #include <memory>
 
-#include "DataArray.h"
-#include "../ConstEnums.h"
+#include "graphics/Image.h"
 #include "graphics/SWTri.h"
-#include "graphics/Graphics.h"
+#include "graphics/TriVertex.h"
+#include "misc/Rect.h"
 using namespace Sexy;
 
-constexpr const int MAX_TRIANGLES = 256;
-
-class PvzpTriVertex
+namespace Sexy
 {
-public:
-	float                       x;
-	float                       y;
-	float                       u;
-	float                       v;
-	unsigned long               color;
-};
+class Graphics;
+class Image;
+class SexyMatrix3;
+}
+
+constexpr const int MAX_TRIANGLES = 256;
 
 class PvzpTriangleGroup
 {
@@ -52,10 +49,11 @@ public:
 	int                         mTriangleCount;
 	int                         mDrawMode;
 	bool                        mHasMixedDrawModes;
+	ImageFilter                 mFilter;
 
 	PvzpTriangleGroup();
 	void                        DrawGroup(Graphics* g);
-	void                        AddTriangle(Graphics* g, Image* theImage, const SexyMatrix3& theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect);
+	void                        AddTriangle(Graphics* g, Image* theImage, const SexyMatrix3& theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect, ImageFilter theFilter = ImageFilter::None);
 	int                         AppendTriangleDrawMode(int theDrawMode);
 };
 

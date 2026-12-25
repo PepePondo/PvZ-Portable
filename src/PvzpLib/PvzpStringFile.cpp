@@ -20,11 +20,14 @@
  */
 
 #include <format>
+#include <cstring>
+#include <algorithm>
 #include "PvzpDebug.h"
+#include "PvzpLog.h"
 #include "PvzpCommon.h"
 #include "PvzpStringFile.h"
-#include "paklib/PakInterface.h"
 #include "graphics/Font.h"
+#include "paklib/PakInterface.h"
 
 int gPvzpStringFormatCount;
 PvzpStringListFormat* gPvzpStringFormats;
@@ -87,7 +90,7 @@ bool PvzpStringListReadName(const char*& thePtr, std::string& theName)
 			return false;
 		}
 
-		int aCount = aNameEnd - aNameStart - 1;
+		size_t aCount = static_cast<size_t>(aNameEnd - aNameStart - 1);
 		theName = Sexy::Trim(std::string(aNameStart + 1, aCount));
 		if (theName.size() == 0)
 		{
@@ -114,7 +117,7 @@ void PvzpStringRemoveReturnChars(std::string& theString)
 bool PvzpStringListReadValue(const char*& thePtr, std::string& theValue)
 {
 	const char* aValueEnd = strchr(thePtr, '[');
-	int aLen = aValueEnd ? aValueEnd - thePtr : strlen(thePtr);
+	size_t aLen = aValueEnd ? static_cast<size_t>(aValueEnd - thePtr) : strlen(thePtr);
 	theValue = Sexy::Trim(std::string(thePtr, aLen));  // up to the next '[', or the rest of the text
 	PvzpStringRemoveReturnChars(theValue);
 	thePtr += aLen;  // advance to the next '[' (or the end)
@@ -144,7 +147,7 @@ bool PvzpStringListReadItems(const char* theFileText)
 bool PvzpStringListReadFile(const char* theFileName)
 {
 	std::string aFileContent;
-	if (!gSexyAppBase->ReadUTF8StringFromFile(theFileName, &aFileContent))
+	if (!Sexy::ReadAssetString(theFileName, &aFileContent))
 	{
 		PvzpLogLn("Failed to open '{}'", theFileName);
 		return false;
@@ -249,7 +252,7 @@ int PvzpWriteString(Graphics* g, const std::string& theString, int theX, int the
 	}
 
 	if (theLength < 0 || theOffset + theLength > static_cast<int>(theString.size()))
-		theLength = theString.size();
+		theLength = static_cast<int>(theString.size());
 	else
 		theLength = theOffset + theLength;  // theLength becomes the end position of the substring
 
@@ -310,7 +313,7 @@ int PvzpWriteWordWrappedHelper(Graphics* g, const std::string& theString, int th
 
 int PvzpDrawStringWrappedHelper(Graphics* g, const std::string& theText, const Rect& theRect, _Font* theFont, const Color& theColor, DrawStringJustification theJustification, bool drawString)
 {
-	int theMaxChars = theText.size();
+	int theMaxChars = static_cast<int>(theText.size());
 	PvzpStringListFormat aCurrentFormat;
 	aCurrentFormat.mNewFont = &theFont;
 	aCurrentFormat.mNewColor = theColor;
@@ -327,7 +330,7 @@ int PvzpDrawStringWrappedHelper(Graphics* g, const std::string& theText, const R
 	char32_t aPrevChar = 0;
 	int aMaxWidth = 0;
 
-	int aBreakDrawLen = -1;       // bytes from aLineFeedPos to draw (-1 = no break point)
+	std::optional<size_t> aBreakDrawLen; // bytes from aLineFeedPos to draw (nullopt = no break point)
 	size_t aBreakResumePos = 0;   // byte offset where next line starts
 	bool aBreakSkipSpaces = false; // skip consecutive spaces after break
 
@@ -398,7 +401,7 @@ int PvzpDrawStringWrappedHelper(Graphics* g, const std::string& theText, const R
 		if (aCurWidth > theRect.mWidth)
 		{
 			int aLineWidth;
-			if (aBreakDrawLen >= 0)
+			if (aBreakDrawLen.has_value())
 			{
 				int aCurY = static_cast<int>(g->mTransY) + theRect.mY + aYOffset;
 				if (aCurY >= g->mClipRect.mY && aCurY <= g->mClipRect.mY + g->mClipRect.mHeight + aLineSpacing)
@@ -412,8 +415,8 @@ int PvzpDrawStringWrappedHelper(Graphics* g, const std::string& theText, const R
 						theRect.mWidth,
 						theJustification,
 						drawString,
-						aLineFeedPos,
-						aBreakDrawLen,
+						static_cast<int>(aLineFeedPos),
+						static_cast<int>(*aBreakDrawLen),
 						theMaxChars
 					);
 				}
@@ -443,8 +446,8 @@ int PvzpDrawStringWrappedHelper(Graphics* g, const std::string& theText, const R
 					theRect.mWidth,
 					theJustification,
 					drawString,
-					aLineFeedPos,
-					aDrawEnd - aLineFeedPos,
+					static_cast<int>(aLineFeedPos),
+					static_cast<int>(aDrawEnd - aLineFeedPos),
 					theMaxChars
 				);
 				if (aLineWidth < 0)
@@ -456,7 +459,7 @@ int PvzpDrawStringWrappedHelper(Graphics* g, const std::string& theText, const R
 			aMaxWidth = std::max(aMaxWidth, aLineWidth);
 			aYOffset += aLineSpacing;
 			aLineFeedPos = aCurPos;
-			aBreakDrawLen = -1;
+			aBreakDrawLen.reset();
 			aCurWidth = 0;
 			aPrevChar = 0;
 		}
@@ -473,8 +476,8 @@ int PvzpDrawStringWrappedHelper(Graphics* g, const std::string& theText, const R
 			theRect.mWidth,
 			theJustification,
 			drawString,
-			aLineFeedPos, // the last line starts at the last line break
-			theText.size() - aLineFeedPos,
+			static_cast<int>(aLineFeedPos), // the last line starts at the last line break
+			static_cast<int>(theText.size() - aLineFeedPos),
 			theMaxChars
 		);  // draw the last line
 		if (aLastLineLength >= 0)

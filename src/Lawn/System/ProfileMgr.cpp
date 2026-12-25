@@ -22,6 +22,7 @@
 #include "DataSync.h"
 #include "ProfileMgr.h"
 #include "PlayerInfo.h"
+#include "FileSystem.h"
 #include "../../SexyAppFramework/SexyAppBase.h"
 
 using namespace Sexy;
@@ -59,8 +60,8 @@ void ProfileMgr::SyncState(DataSync& theSync)
 		{
 			mProfileMap.clear();
 
-			ulong aMaxProfileId = 0;
-			ulong aMaxUseSeq = 0;
+			uint32_t aMaxProfileId = 0;
+			uint32_t aMaxUseSeq = 0;
 			for (int aProfileCount = aReader->ReadUInt16(); aProfileCount > 0; aProfileCount--)
 			{
 				PlayerInfo aProfile;
@@ -94,7 +95,7 @@ void ProfileMgr::Load()
 
 	try
 	{
-		if (gSexyAppBase->ReadBufferFromFile(aFileName, &aBuffer, false))
+		if (gSexyAppBase->ReadBufferFromFile(aFileName, &aBuffer))
 		{
 			DataReader aReader;
 			aReader.OpenMemory(aBuffer.GetDataPtr(), aBuffer.GetDataLen(), false);
@@ -144,7 +145,7 @@ bool ProfileMgr::RenameProfile(const std::string& theOldName, const std::string&
 	else
 	{
 		// rename in place when the name only differs in case; otherwise move the profile to the new name
-		if (strcasecmp(theOldName.c_str(), theNewName.c_str()) == 0)
+		if (Sexy::StrEqualsIgnoreCase(theOldName, theNewName))
 			anOldItr->second.mName = theNewName;
 		else
 		{

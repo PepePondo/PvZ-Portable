@@ -19,17 +19,17 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __REANIMATORCACHE_H__
-#define __REANIMATORCACHE_H__
+#ifndef PVZP_LAWN_SYSTEM_REANIMATIONLAWN_H
+#define PVZP_LAWN_SYSTEM_REANIMATIONLAWN_H
 
 #include "../../ConstEnums.h"
 #include "../../PvzpLib/PvzpList.h"
 #include <array>
 #include <memory>
+#include "graphics/MemoryImage.h"
 namespace Sexy
 {
-	class Graphics;
-	class MemoryImage;
+class Graphics;
 };
 using namespace Sexy;
 

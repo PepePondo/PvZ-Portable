@@ -22,8 +22,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __WIDGETMANAGER_H__
-#define __WIDGETMANAGER_H__
+#ifndef PVZP_SEXYAPPFRAMEWORK_WIDGET_WIDGETMANAGER_H
+#define PVZP_SEXYAPPFRAMEWORK_WIDGET_WIDGETMANAGER_H
 
 #include "Common.h"
 #include "misc/KeyCodes.h"
@@ -121,14 +121,13 @@ public:
 	void					LostFocus();
 	void					InitModalFlags(ModalFlags* theModalFlags);
 	void					DrawWidgetsTo(Graphics* g);
-	void					DoMouseUps(Widget* theWidget, ulong theDownCode);
+	void					DoMouseUps(Widget* theWidget, int theDownCode);
 	void					DoMouseUps();
 	void					DeferOverlay(Widget* theWidget, int thePriority);
 	void					FlushDeferredOverlayWidgets(int theMaxPriority);
 
 	bool					DrawScreen();
 	bool					UpdateFrame();
-	bool					UpdateFrameF(float theFrac);
 	void					SetPopupCommandWidget(Widget* theList);
 	void					RemovePopupCommandWidget();
 	void					MousePosition(int x, int y);
@@ -152,4 +151,4 @@ public:
 
 }
 
-#endif // __WIDGETMANAGER_H__
+#endif // PVZP_SEXYAPPFRAMEWORK_WIDGET_WIDGETMANAGER_H

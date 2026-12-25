@@ -44,11 +44,12 @@
 #include <memory>
 #include <type_traits>
 #include <vector>
+#include "../../PvzpLib/PvzpLog.h"
 
 static constexpr const char* FILE_COMPILE_TIME_STRING = "Jul  2 201011:47:03"; // save files are tied to this exact timestamp string
 static constexpr const uint32_t SAVE_FILE_MAGIC_NUMBER = 0xFEEDDEAD;
 static constexpr const uint32_t SAVE_FILE_VERSION = 2U;
-static const uint32_t SAVE_FILE_DATE = crc32(0, (Bytef*)FILE_COMPILE_TIME_STRING, strlen(FILE_COMPILE_TIME_STRING));
+static const uint32_t SAVE_FILE_DATE = static_cast<uint32_t>(crc32(0, (Bytef*)FILE_COMPILE_TIME_STRING, static_cast<uInt>(strlen(FILE_COMPILE_TIME_STRING))));
 
 static constexpr const char SAVE_FILE_MAGIC_V4[12] = "PVZP_SAVE4";
 static constexpr const uint32_t SAVE_FILE_V4_VERSION = 1U;
@@ -314,6 +315,7 @@ public:
 	template <typename TEnum>
 	void SyncEnum(TEnum& theEnum)
 	{
+		static_assert(std::is_enum_v<TEnum> && sizeof(TEnum) == sizeof(int32_t));
 		int32_t aValue = static_cast<int32_t>(theEnum);
 		SyncInt32(aValue);
 		if (mReading)
@@ -466,8 +468,8 @@ static void SyncImagePortable(PortableSaveContext& theContext, Image*& theImage)
 {
 	if (theContext.mReading)
 	{
-		ResourceId aResID;
-		theContext.SyncInt32(reinterpret_cast<int32_t&>(aResID));
+		ResourceId aResID = Sexy::ResourceId::RESOURCE_ID_MAX;
+		theContext.SyncEnum(aResID);
 		if (aResID == Sexy::ResourceId::RESOURCE_ID_MAX)
 		{
 			theImage = nullptr;
@@ -488,7 +490,7 @@ static void SyncImagePortable(PortableSaveContext& theContext, Image*& theImage)
 		{
 			aResID = Sexy::ResourceId::RESOURCE_ID_MAX;
 		}
-		theContext.SyncInt32(reinterpret_cast<int32_t&>(aResID));
+		theContext.SyncEnum(aResID);
 	}
 }
 
@@ -1140,7 +1142,7 @@ static void SyncReanimTrackInstancePortable(PortableSaveContext& theContext, Rea
 	theContext.SyncFloat(theTrackInstance.mShakeOverride);
 	theContext.SyncFloat(theTrackInstance.mShakeX);
 	theContext.SyncFloat(theTrackInstance.mShakeY);
-	theContext.SyncInt32(reinterpret_cast<int32_t&>(theTrackInstance.mAttachmentID));
+	theContext.SyncEnum(theTrackInstance.mAttachmentID);
 	SyncImagePortable(theContext, theTrackInstance.mImageOverride);
 	theContext.SyncInt32(theTrackInstance.mRenderGroup);
 	SyncColorPortable(theContext, theTrackInstance.mTrackColor);
@@ -1224,9 +1226,7 @@ static void SyncReanimationPortable(Board* theBoard, Reanimation* theReanimation
 		}
 		if (aUseTemp)
 		{
-			std::vector<ReanimatorTrackInstance> aTemp;
-			aTemp.resize(aCount);
-			memset(aTemp.data(), 0, sizeof(ReanimatorTrackInstance) * aCount);
+			std::vector<ReanimatorTrackInstance> aTemp(aCount);
 			for (int aTrackIndex = 0; aTrackIndex < aCount; aTrackIndex++)
 			{
 				SyncReanimTrackInstancePortable(theContext, aTemp[aTrackIndex]);
@@ -1254,7 +1254,7 @@ static void SyncParticlePortable(PvzpParticle* theParticle, PortableSaveContext&
 	theContext.SyncInt32(theParticle->mImageFrame);
 	theContext.SyncFloat(theParticle->mSpinPosition);
 	theContext.SyncFloat(theParticle->mSpinVelocity);
-	theContext.SyncInt32(reinterpret_cast<int32_t&>(theParticle->mCrossFadeParticleID));
+	theContext.SyncEnum(theParticle->mCrossFadeParticleID);
 	theContext.SyncInt32(theParticle->mCrossFadeDuration);
 	for (int i = 0; i < ParticleTracks::NUM_PARTICLE_TRACKS; i++)
 		theContext.SyncFloat(theParticle->mParticleInterp[i]);
@@ -1276,8 +1276,7 @@ static void SyncParticleEmitterPortable(PvzpParticleSystem* theParticleSystem, P
 	}
 	else
 	{
-		aEmitterDefIndex = (reinterpret_cast<intptr_t>(theParticleEmitter->mEmitterDef) -
-			reinterpret_cast<intptr_t>(theParticleSystem->mParticleDef->mEmitterDefs)) / sizeof(PvzpEmitterDefinition);
+		aEmitterDefIndex = static_cast<int>(theParticleEmitter->mEmitterDef - theParticleSystem->mParticleDef->mEmitterDefs);
 		theContext.SyncInt32(aEmitterDefIndex);
 	}
 
@@ -1294,7 +1293,7 @@ static void SyncParticleEmitterPortable(PvzpParticleSystem* theParticleSystem, P
 	theContext.SyncBool(theParticleEmitter->mDead);
 	theContext.SyncBool(theParticleEmitter->mExtraAdditiveDrawOverride);
 	theContext.SyncFloat(theParticleEmitter->mScaleOverride);
-	theContext.SyncInt32(reinterpret_cast<int32_t&>(theParticleEmitter->mCrossFadeEmitterID));
+	theContext.SyncEnum(theParticleEmitter->mCrossFadeEmitterID);
 	theContext.SyncInt32(theParticleEmitter->mEmitterCrossFadeCountDown);
 	theContext.SyncInt32(theParticleEmitter->mFrameOverride);
 	for (int i = 0; i < ParticleSystemTracks::NUM_SYSTEM_TRACKS; i++)
@@ -1935,31 +1934,6 @@ static void SyncMusicPortable(PortableSaveContext& theContext, Board* theBoard)
 	SyncSingleObjectTLV(theContext, *theBoard->mApp->mMusic, SyncMusicTailPortable);
 }
 
-static void SyncBoardPortable(PortableSaveContext& theContext, Board* theBoard)
-{
-	SyncBoardBasePortable(theContext, theBoard);
-	SyncZombiesPortable(theContext, theBoard);
-	SyncPlantsPortable(theContext, theBoard);
-	SyncProjectilesPortable(theContext, theBoard);
-	SyncCoinsPortable(theContext, theBoard);
-	SyncMowersPortable(theContext, theBoard);
-	SyncGridItemsPortable(theContext, theBoard);
-	SyncParticleEmittersPortable(theContext, theBoard);
-	SyncParticlesPortable(theContext, theBoard);
-	SyncParticleSystemsPortable(theContext, theBoard);
-	SyncReanimationsPortable(theContext, theBoard);
-	SyncTrailsPortable(theContext, theBoard);
-	SyncAttachmentsPortable(theContext, theBoard);
-	SyncCursorPortable(theContext, theBoard);
-	SyncCursorPreviewPortable(theContext, theBoard);
-	SyncAdvicePortable(theContext, theBoard);
-	SyncSeedBankPortable(theContext, theBoard);
-	SyncSeedPacketsPortable(theContext, theBoard);
-	SyncChallengePortable(theContext, theBoard);
-	SyncMusicPortable(theContext, theBoard);
-}
-
-
 typedef void (*ChunkSyncFn)(PortableSaveContext&, Board*);
 
 static ChunkSyncFn GetChunkSyncFn(uint32_t theChunkType)
@@ -2244,7 +2218,7 @@ static void FixBoardAfterLoad(Board* theBoard)
 static bool LawnLoadGameV4(Board* theBoard, const std::string& theFilePath)
 {
 	Buffer aBuffer;
-	if (!gSexyAppBase->ReadBufferFromFile(theFilePath, &aBuffer, false))
+	if (!gSexyAppBase->ReadBufferFromFile(theFilePath, &aBuffer))
 		return false;
 	if (static_cast<uint32_t>(aBuffer.GetDataLen()) < sizeof(SaveFileHeaderV4))
 		return false;
@@ -2262,7 +2236,7 @@ static bool LawnLoadGameV4(Board* theBoard, const std::string& theFilePath)
 		return false;
 
 	uint8_t* aPayload = (uint8_t*)aBuffer.GetDataPtr() + sizeof(SaveFileHeaderV4);
-	uint32_t aCrc = crc32(0, (Bytef*)aPayload, aHeader.mPayloadSize);
+	uint32_t aCrc = static_cast<uint32_t>(crc32(0, (Bytef*)aPayload, aHeader.mPayloadSize));
 	if (aCrc != aHeader.mPayloadCrc)
 		return false;
 
@@ -2307,7 +2281,7 @@ public:
 	void			SyncUInt32(uint32_t& theUInt32);
 	inline void		SyncInt(int& theInt)
 	{
-		int32_t aValue = theInt;
+		int32_t aValue = mReading ? 0 : theInt;
 		SyncInt32(aValue);
 		if (mReading)
 			theInt = aValue;
@@ -2395,7 +2369,7 @@ void SaveGameContext::SyncReanimationDef(ReanimatorDefinition*& theDefinition)
 {
 	if (mReading)
 	{
-		int aReanimType;
+		int aReanimType = 0;
 		SyncInt(aReanimType);
 		if (aReanimType == static_cast<int>(ReanimationType::REANIM_NONE))
 		{
@@ -2431,7 +2405,7 @@ void SaveGameContext::SyncParticleDef(PvzpParticleDefinition*& theDefinition)
 {
 	if (mReading)
 	{
-		int aParticleType;
+		int aParticleType = 0;
 		SyncInt(aParticleType);
 		if (aParticleType == static_cast<int>(ParticleEffect::PARTICLE_NONE))
 		{
@@ -2466,7 +2440,7 @@ void SaveGameContext::SyncTrailDef(TrailDefinition*& theDefinition)
 {
 	if (mReading)
 	{
-		int aTrailType;
+		int aTrailType = 0;
 		SyncInt(aTrailType);
 		if (aTrailType == TrailType::TRAIL_NONE)
 		{
@@ -2501,15 +2475,15 @@ void SaveGameContext::SyncImage(Image*& theImage)
 {
 	if (mReading)
 	{
-		ResourceId aResID;
-		SyncInt((int&)aResID);
-		if (aResID == Sexy::ResourceId::RESOURCE_ID_MAX)
+		int aResID = 0;
+		SyncInt(aResID);
+		if (aResID == static_cast<int>(Sexy::ResourceId::RESOURCE_ID_MAX))
 		{
 			theImage = nullptr;
 		}
 		else
 		{
-			theImage = GetImageById(aResID);
+			theImage = GetImageById(static_cast<ResourceId>(aResID));
 		}
 	}
 	else
@@ -2523,7 +2497,8 @@ void SaveGameContext::SyncImage(Image*& theImage)
 		{
 			aResID = Sexy::ResourceId::RESOURCE_ID_MAX;
 		}
-		SyncInt((int&)aResID);
+		int aResIDValue = static_cast<int>(aResID);
+		SyncInt(aResIDValue);
 	}
 }
 
@@ -2541,11 +2516,11 @@ static void SyncDataIDList(PvzpList<uint32_t>* theDataIDList, SaveGameContext& t
 				theDataIDList->SetAllocator(theAllocator);
 			}
 
-			int aCount;
+			int aCount = 0;
 			theContext.SyncInt(aCount);
 			for (int i = 0; i < aCount; i++)
 			{
-				uint32_t aDataID;
+				uint32_t aDataID = 0;
 				theContext.SyncBytes(&aDataID, sizeof(aDataID));
 				theDataIDList->AddTail(aDataID);
 			}
@@ -2578,8 +2553,7 @@ static void SyncParticleEmitter(PvzpParticleSystem* theParticleSystem, PvzpParti
 	}
 	else
 	{
-		aEmitterDefIndex = (reinterpret_cast<intptr_t>(theParticleEmitter->mEmitterDef) -
-			reinterpret_cast<intptr_t>(theParticleSystem->mParticleDef->mEmitterDefs)) / sizeof(PvzpEmitterDefinition);
+		aEmitterDefIndex = static_cast<int>(theParticleEmitter->mEmitterDef - theParticleSystem->mParticleDef->mEmitterDefs);
 		theContext.SyncInt(aEmitterDefIndex);
 	}
 
@@ -2696,7 +2670,7 @@ template <typename T> inline static void SyncDataArray(SaveGameContext& theConte
 static void SyncBoard(SaveGameContext& theContext, Board* theBoard)
 {
 	size_t offset = size_t(&theBoard->mPaused) - size_t(theBoard);
-	theContext.SyncBytes(&theBoard->mPaused, sizeof(Board) - offset);
+	theContext.SyncBytes(&theBoard->mPaused, static_cast<int>(sizeof(Board) - offset));
 
 	SyncDataArray(theContext, theBoard->mZombies);
 	SyncDataArray(theContext, theBoard->mPlants);
@@ -2766,7 +2740,7 @@ bool LawnLoadGame(Board* theBoard, const std::string& theFilePath)
 	SaveGameContext aContext;
 	aContext.mFailed = false;
 	aContext.mReading = true;
-	if (!gSexyAppBase->ReadBufferFromFile(theFilePath, &aContext.mBuffer, false))
+	if (!gSexyAppBase->ReadBufferFromFile(theFilePath, &aContext.mBuffer))
 	{
 		return false;
 	}
@@ -2817,13 +2791,14 @@ bool LawnSaveGame(Board* theBoard, const std::string& theFilePath)
 	SaveFileHeaderV4 aHeader{};
 	memcpy(aHeader.mMagic, SAVE_FILE_MAGIC_V4, sizeof(aHeader.mMagic));
 	aHeader.mVersion = ToLE32(SAVE_FILE_V4_VERSION);
-	aHeader.mPayloadSize = ToLE32(static_cast<uint32_t>(aPayload.size()));
-	aHeader.mPayloadCrc = ToLE32(crc32(0, reinterpret_cast<Bytef*>(aPayload.data()), static_cast<uint32_t>(aPayload.size())));
+	const uint32_t aPayloadSize = static_cast<uint32_t>(aPayload.size());
+	aHeader.mPayloadSize = ToLE32(aPayloadSize);
+	aHeader.mPayloadCrc = ToLE32(static_cast<uint32_t>(crc32(0, reinterpret_cast<Bytef*>(aPayload.data()), aPayloadSize)));
 
 	std::vector<uint8_t> aOutBuffer;
 	aOutBuffer.resize(sizeof(aHeader) + aPayload.size());
 	memcpy(aOutBuffer.data(), &aHeader, sizeof(aHeader));
 	memcpy(aOutBuffer.data() + sizeof(aHeader), aPayload.data(), aPayload.size());
 
-	return gSexyAppBase->WriteBytesToFile(theFilePath, aOutBuffer.data(), static_cast<int>(aOutBuffer.size()));
+	return gSexyAppBase->WriteBytesToFile(theFilePath, aOutBuffer.data(), aOutBuffer.size());
 }

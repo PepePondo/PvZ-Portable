@@ -19,13 +19,16 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __REANIMATION_H__
-#define __REANIMATION_H__
+#ifndef PVZP_PVZPLIB_REANIMATOR_H
+#define PVZP_PVZPLIB_REANIMATOR_H
 
 #include <cstdint>
 #include <memory>
+#include "../ConstEnums.h"
 #include "DataArray.h"
 #include "FilterEffect.h"
+#include "graphics/Color.h"
+#include "misc/Rect.h"
 #include "misc/SexyMatrix.h"
 //using namespace std;
 using namespace Sexy;
@@ -40,10 +43,10 @@ class ReanimatorTransform;
 class ReanimatorDefinition;
 namespace Sexy
 {
-	class _Font;
-	class Image;
-	class Graphics;
-	class MemoryImage;
+class _Font;
+class Image;
+class Graphics;
+class MemoryImage;
 };
 
 // Reanimation definitions
@@ -108,6 +111,7 @@ void                                ReanimationFreeDefinition(ReanimatorDefiniti
 void                                ReanimatorEnsureDefinitionLoaded(ReanimationType theReanimType, bool theIsPreloading);
 void                                ReanimatorLoadDefinitions(const ReanimationParams* theReanimationParamArray, int theReanimationParamArraySize);
 void                                ReanimatorFreeDefinitions();
+void                                ReanimatorFreeUnusedDefinitions();
 
 extern const ReanimationParams gLawnReanimationArray[static_cast<int>(ReanimationType::NUM_REANIMS)];
 
@@ -259,7 +263,7 @@ public:
 	void                            AttacherSynchWalkSpeed(int theTrackIndex, Reanimation* theAttachReanim, AttacherInfo& theAttacherInfo);
 	bool                 IsAnimPlaying(const char* theTrackName);
 	void                            SetBasePoseFromAnim(const char* theTrackName);
-	void                            ReanimBltMatrix(Graphics* g, Image* theImage, SexyMatrix3& theTransform, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect);
+	void                            ReanimBltMatrix(Graphics* g, Image* theImage, SexyMatrix3& theTransform, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect, ImageFilter theFilter = ImageFilter::None);
 	Reanimation*                    FindSubReanim(ReanimationType theReanimType);
 };
 

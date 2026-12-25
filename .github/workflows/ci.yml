@@ -103,7 +103,6 @@ jobs:
           pkgconf-pkg-config \
           pulseaudio-libs-devel \
           wayland-devel \
-          wget \
           zlib-devel \
           zlib-static
 
@@ -173,8 +172,7 @@ jobs:
     - name: Build SDL3 (static)
       if: steps.deps-cache.outputs.cache-hit != 'true'
       run: |
-        wget -q "https://github.com/libsdl-org/SDL/releases/download/release-${SDL3_TAG}/SDL3-${SDL3_TAG}.tar.gz"
-        tar xf "SDL3-${SDL3_TAG}.tar.gz"
+        git clone --depth=1 --branch "release-${SDL3_TAG}" https://github.com/libsdl-org/SDL.git sdl3-src
         # Use SDL's built-in iconv for wider glibc compatibility, including glibc installs without iconv
         cmake -G Ninja -B build-sdl3 \
           -DCMAKE_BUILD_TYPE=Release \
@@ -189,7 +187,7 @@ jobs:
           -DSDL_IBUS=OFF \
           -DSDL_LIBUDEV=OFF \
           -DSDL_SYSTEM_ICONV=OFF \
-          "SDL3-${SDL3_TAG}"
+          sdl3-src
         cmake --build build-sdl3 -j$(nproc)
         cmake --install build-sdl3
 
@@ -220,9 +218,8 @@ jobs:
     - name: Build SDL3_mixer (static)
       if: steps.deps-cache.outputs.cache-hit != 'true'
       run: |
-        wget -q "https://github.com/libsdl-org/SDL_mixer/releases/download/release-${SDL3_MIXER_TAG}/SDL3_mixer-${SDL3_MIXER_TAG}.tar.gz"
-        tar xf "SDL3_mixer-${SDL3_MIXER_TAG}.tar.gz"
-        cmake -G Ninja -B build-sdl3-mixer "SDL3_mixer-${SDL3_MIXER_TAG}" \
+        git clone --depth=1 --branch "release-${SDL3_MIXER_TAG}" https://github.com/libsdl-org/SDL_mixer.git sdl3-mixer-src
+        cmake -G Ninja -B build-sdl3-mixer sdl3-mixer-src \
           -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_INSTALL_PREFIX="$HOME/pvz-deps" \
           -DCMAKE_PREFIX_PATH="$HOME/pvz-deps" \
@@ -368,13 +365,15 @@ jobs:
 
     - uses: ilammy/msvc-dev-cmd@v1
 
-    # Key tracks the MSVC toolset (part of vcpkg's ABI hash) but not the system CMake version: vcpkg builds ports with its own pinned CMake.
+    # Key tracks VCToolsVersion, full cl.exe version and CMake version, all part of vcpkg's ABI hash.
     - name: Get toolchain ID for cache key
       shell: pwsh
       run: |
         $tc = $env:VCToolsVersion
         if (-not $tc) { $tc = "unknown" }
-        echo "VCPKG_TC=msvc-$tc-lto" >> $env:GITHUB_ENV
+        $clVer = (Get-Item (Get-Command cl.exe).Source).VersionInfo.FileVersion
+        $cmakeVer = (cmake --version | Select-Object -First 1) -replace '^cmake version\s+', ''
+        echo "VCPKG_TC=msvc-$tc-cl$clVer-cmake$cmakeVer-lto" >> $env:GITHUB_ENV
 
     - name: Restore vcpkg binary cache
       uses: actions/cache@v6
@@ -425,13 +424,15 @@ jobs:
       with:
         arch: x86
 
-    # Key tracks the MSVC toolset (part of vcpkg's ABI hash) but not the system CMake version: vcpkg builds ports with its own pinned CMake.
+    # Key tracks VCToolsVersion, full cl.exe version and CMake version, all part of vcpkg's ABI hash.
     - name: Get toolchain ID for cache key
       shell: pwsh
       run: |
         $tc = $env:VCToolsVersion
         if (-not $tc) { $tc = "unknown" }
-        echo "VCPKG_TC=msvc-$tc-lto" >> $env:GITHUB_ENV
+        $clVer = (Get-Item (Get-Command cl.exe).Source).VersionInfo.FileVersion
+        $cmakeVer = (cmake --version | Select-Object -First 1) -replace '^cmake version\s+', ''
+        echo "VCPKG_TC=msvc-$tc-cl$clVer-cmake$cmakeVer-lto" >> $env:GITHUB_ENV
 
     - name: Restore vcpkg binary cache
       uses: actions/cache@v6
@@ -812,29 +813,25 @@ jobs:
     - name: Build PvZ-Portable for WebAssembly
       run: ./wasm/build-wasm.sh --deps
 
+    - name: Stage WebAssembly Files
+      run: |
+        mkdir -p dist/icons
+        cp build-wasm/index.html build-wasm/pvz-portable.html build-wasm/pvz-portable.js \
+          build-wasm/pvz-portable.wasm build-wasm/shell.js build-wasm/zip.js \
+          build-wasm/sw.js build-wasm/manifest.webmanifest dist/
+        cp build-wasm/icons/*.png dist/icons/
+
     - name: Upload Artifact
       uses: actions/upload-artifact@v7
       with:
         name: pvz-portable-wasm
-        path: |
-          build-wasm/pvz-portable.html
-          build-wasm/pvz-portable.js
-          build-wasm/pvz-portable.wasm
-
-    # Staged only when a deployment will actually happen (tag push or manual run)
-    - name: Prepare GitHub Pages Artifact
-      if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
-      run: |
-        mkdir -p pages
-        cp build-wasm/pvz-portable.html build-wasm/pvz-portable.js build-wasm/pvz-portable.wasm pages/
-        # Land /PvZ-Portable/ on the game page directly
-        printf '<!doctype html><meta http-equiv="refresh" content="0; url=pvz-portable.html">\n' > pages/index.html
+        path: dist/
 
     - name: Upload GitHub Pages Artifact
       if: github.ref_type == 'tag' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
       uses: actions/upload-pages-artifact@v5
       with:
-        path: pages/
+        path: dist/
 
   deploy-wasm-pages:
     name: Deploy WebAssembly to GitHub Pages

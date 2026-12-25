@@ -19,7 +19,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#pragma once
+#ifndef PVZP_PVZPLIB_PVZPCOMMON_H
+#define PVZP_PVZPLIB_PVZPCOMMON_H
 #include <cstdint>
 #include <stdlib.h>
 #include <cmath>
@@ -27,17 +28,19 @@
 #include "../ConstEnums.h"  // PvzpCurves, DrawStringJustification
 #include "../GameConstants.h"
 #include "../SexyAppFramework/Common.h"
+#include "graphics/Color.h"
+#include "graphics/Image.h"
 #include "PvzpDebug.h"
 #include "misc/ResourceManager.h"
 
 struct PvzpAllocator;
 namespace Sexy
 {
-	class Graphics;
-	class SexyMatrix;
-	class SexyMatrix3;
-	class SexyVector2;
-	class MemoryImage;
+class Graphics;
+class SexyMatrix;
+class SexyMatrix3;
+class SexyVector2;
+class MemoryImage;
 };
 //using namespace std;
 using namespace Sexy;
@@ -90,11 +93,11 @@ public:
 	bool				FindImagePath(Image* theImage, std::string* thePath);
 	bool 				FindFontPath(_Font* theFont, std::string* thePath);
 	void				AddImageToMap(SharedImageRef* theImage, const std::string& thePath);
+	void				DeleteResources(const std::string& theGroup) override;
+	bool				LoadResources(const std::string& theGroup) override;
 	bool				PvzpLoadNextResource();
-	bool				PvzpLoadResources(const std::string& theGroup);
 };
 
-bool			PvzpLoadResources(const std::string& theGroup);
 bool			PvzpLoadNextResource();
 void					PvzpAddImageToMap(SharedImageRef* theImage, const std::string& thePath);
 bool					PvzpFindImagePath(Image* theImage, std::string* thePath);
@@ -158,7 +161,7 @@ void					PvzpDrawImageCelF(Graphics* g, Image* theImageStrip, float thePosX, flo
 void					PvzpDrawImageCelScaled(Graphics* g, Image* theImageStrip, int thePosX, int thePosY, int theCelCol, int theCelRow, float theScaleX, float theScaleY);
 void					PvzpDrawImageCelScaledF(Graphics* g, Image* theImageStrip, float thePosX, float thePosY, int theCelCol, int theCelRow, float theScaleX, float theScaleY);
 void					PvzpDrawImageCelCenterScaledF(Graphics* g, Image* theImageStrip, float thePosX, float thePosY, int theCelCol, float theScaleX, float theScaleY);
-void					PvzpBltMatrix(Graphics* g, Image* theImage, const SexyMatrix3& theTransform, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect);
+void					PvzpBltMatrix(Graphics* g, Image* theImage, const SexyMatrix3& theTransform, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect, ImageFilter theFilter = ImageFilter::None);
 void					PvzpMarkImageForSanding(Image* theImage);
 void					PvzpSandImageIfNeeded(Image* theImage);
 void					FixPixelsOnAlphaEdgeForBlending(Image* theImage);
@@ -183,7 +186,9 @@ int			ColorComponentMultiply(int theColor1, int theColor2);
 Color					ColorsMultiply(const Color& theColor1, const Color& theColor2);
 Color					ColorAdd(const Color& theColor1, const Color& theColor2);
 
-inline void				SetBit(uint& theNum, int theIdx, bool theValue = true)		{ if (theValue) theNum |= 1 << theIdx; else theNum &= ~(1 << theIdx); }
-inline bool				TestBit(uint theNum, int theIdx)							{ return theNum & (1 << theIdx); }
+inline void				SetBit(uint32_t& theNum, int theIdx, bool theValue = true)		{ if (theValue) theNum |= 1 << theIdx; else theNum &= ~(1 << theIdx); }
+inline bool				TestBit(uint32_t theNum, int theIdx)							{ return theNum & (1 << theIdx); }
 //#define SetBit(num, idx, val) { if (val) (num) |= 1 << (idx); else (num) &= ~(1 << (idx)); }
 //#define TestBit(num, idx) ((num) & (1 - (idx)))
+
+#endif

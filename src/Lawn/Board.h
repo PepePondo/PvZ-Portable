@@ -19,14 +19,16 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __BOARD_H__
-#define __BOARD_H__
+#ifndef PVZP_LAWN_BOARD_H
+#define PVZP_LAWN_BOARD_H
 
 #include <cstdint>
 #include <memory>
 
 #include "../ConstEnums.h"
+#include "../GameConstants.h"
 #include "../PvzpLib/DataArray.h"
+#include "../PvzpLib/PvzpCommon.h"
 #include "widget/Widget.h"
 #include "widget/ButtonListener.h"
 
@@ -39,8 +41,6 @@
 
 using namespace Sexy;
 
-constexpr const int MAX_GRID_SIZE_X = 9;
-constexpr const int MAX_GRID_SIZE_Y = 6;
 constexpr const int MAX_ZOMBIES_IN_WAVE = 50;
 constexpr const int MAX_ZOMBIE_WAVES = 100;
 constexpr const int MAX_GRAVE_STONES = MAX_GRID_SIZE_X * MAX_GRID_SIZE_Y;
@@ -62,11 +62,11 @@ class DataSync;
 class PvzpParticleSystem;
 namespace Sexy
 {
-	class Graphics;
-	class ButtonWidget;
-	class WidgetManager;
-	class Image;
-	class MTRand;
+class Graphics;
+class ButtonWidget;
+class WidgetManager;
+class Image;
+class MTRand;
 }
 
 class HitResult
@@ -508,4 +508,4 @@ int									GetRectOverlap(const Rect& rect1, const Rect& rect2);
 bool								GetCircleRectOverlap(int theCircleX, int theCircleY, int theRadius, const Rect& theRect);
 void						BoardInitForPlayer();
 
-#endif // __BOARD_H__
+#endif // PVZP_LAWN_BOARD_H

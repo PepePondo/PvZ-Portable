@@ -26,6 +26,8 @@
 
 #include "RegEmu.h"
 #include "Common.h"
+#include "misc/Log.h"
+#include "FileSystem.h"
 
 #include <map>
 #include <cstdio>
@@ -60,26 +62,27 @@ static void SaveToFile()
 		return;
 	}
 
+	Sexy::InvalidateFileCache();
 	f.write("REGEMU", 6);
 
 	uint16_t aVersion = REGEMU_VERSION;
 	f.write(reinterpret_cast<const char*>(&aVersion), sizeof(uint16_t));
 
-	uint32_t aNumKeys = registry.size();
+	uint32_t aNumKeys = static_cast<uint32_t>(registry.size());
 	f.write(reinterpret_cast<const char*>(&aNumKeys), sizeof(uint32_t));
 
 	for (auto& keyPair : registry)
 	{
-		uint32_t aKeyNameLen = keyPair.first.size()+1;
+		uint32_t aKeyNameLen = static_cast<uint32_t>(keyPair.first.size()+1);
 		f.write(reinterpret_cast<const char*>(&aKeyNameLen), sizeof(uint32_t));
 		f.write(keyPair.first.c_str(), aKeyNameLen);
 
-		uint32_t aNumValues = keyPair.second.size();
+		uint32_t aNumValues = static_cast<uint32_t>(keyPair.second.size());
 		f.write(reinterpret_cast<const char*>(&aNumValues), sizeof(uint32_t));
 
 		for (auto& valuePair : registry[keyPair.first])
 		{
-			uint32_t aValueNameLen = valuePair.first.size()+1;
+			uint32_t aValueNameLen = static_cast<uint32_t>(valuePair.first.size()+1);
 			f.write(reinterpret_cast<const char*>(&aValueNameLen), sizeof(uint32_t));
 			f.write(valuePair.first.c_str(), aValueNameLen);
 
@@ -181,32 +184,6 @@ bool regemu::RegistryWrite(const std::string& keyName, const std::string& valueN
 	memcpy(regvalue.mValue.data(), value, length);
 
 	registry[keyName][valueName] = regvalue;
-
-	SaveToFile();
-
-	return true;
-}
-
-bool regemu::RegistryEraseKey(const std::string& keyName)
-{
-	if (!registry.count(keyName))
-		return false;
-
-	registry.erase(keyName);
-	Sexy::LogInfoLn("RegEmu: Erased key '{}'", keyName);
-
-	SaveToFile();
-
-	return true;
-}
-
-bool regemu::RegistryEraseValue(const std::string& keyName, const std::string& valueName)
-{
-	if (!registry.count(keyName) || !registry[keyName].count(valueName))
-		return false;
-
-	registry[keyName].erase(valueName);
-	Sexy::LogInfoLn("RegEmu: Erased value '{}' from key '{}'", valueName, keyName);
 
 	SaveToFile();
 

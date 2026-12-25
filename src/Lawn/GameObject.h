@@ -19,12 +19,15 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#pragma once
+#ifndef PVZP_LAWN_GAMEOBJECT_H
+#define PVZP_LAWN_GAMEOBJECT_H
 
 #include <cstdint>
 
-#include "../ConstEnums.h"
-#include "../SexyAppFramework/graphics/Graphics.h"
+namespace Sexy
+{
+class Graphics;
+}
 
 using namespace Sexy;
 
@@ -50,3 +53,5 @@ public:
 	void                 EndDraw(Graphics* g);
 	void                 MakeParentGraphicsFrame(Graphics* g);
 };
+
+#endif

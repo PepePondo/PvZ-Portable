@@ -27,11 +27,12 @@
 #include "Image.h"
 #include "SexyAppBase.h"
 #include "MemoryImage.h"
-#include "graphics/GLImage.h"
+#include "FileSystem.h"
 #include <algorithm>
 #include <mutex>
 #include <format>
-#include "fcaseopen/fcaseopen.h"
+#include <memory>
+#include <utility>
 
 using namespace Sexy;
 
@@ -137,14 +138,8 @@ FontLayer::FontLayer(const FontLayer& theFontLayer) :
 	mHeight(theFontLayer.mHeight),
 	mDefaultHeight(theFontLayer.mDefaultHeight),
 	mLineSpacingOffset(theFontLayer.mLineSpacingOffset),
-	mBaseOrder(theFontLayer.mBaseOrder),
-	// @Minerscale mUseAlphaCorrection wasn't initialised in the copy constructor causing UB
-	mUseAlphaCorrection(theFontLayer.mUseAlphaCorrection)
+	mBaseOrder(theFontLayer.mBaseOrder)
 {
-	for (auto anItr = theFontLayer.mCharDataMap.begin(); anItr != theFontLayer.mCharDataMap.end(); anItr++)
-	{
-		mCharDataMap.insert(CharDataMap::value_type(anItr->first, anItr->second));
-	}
 }
 
 CharData* FontLayer::GetCharData(char32_t theChar)
@@ -275,7 +270,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 	bool literalError = false;
 	bool sizeMismatch = false;
 
-	if (strcasecmp(aCmd.c_str(), "Define") == 0)
+	if (Sexy::StrEqualsIgnoreCase(aCmd, "Define"))
 	{
 		if (theParams.mElementVector.size() == 3)
 		{
@@ -318,7 +313,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "CreateHorzSpanRectList") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "CreateHorzSpanRectList"))
 	{
 		if (theParams.mElementVector.size() == 4)
 		{
@@ -364,7 +359,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "SetDefaultPointSize") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "SetDefaultPointSize"))
 	{
 		if (theParams.mElementVector.size() == 2)
 		{
@@ -381,7 +376,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "SetCharMap") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "SetCharMap"))
 	{
 		if (theParams.mElementVector.size() == 3)
 		{
@@ -412,7 +407,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "CreateLayer") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "CreateLayer"))
 	{
 		if (theParams.mElementVector.size() == 2)
 		{
@@ -434,7 +429,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "CreateLayerFrom") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "CreateLayerFrom"))
 	{
 		if (theParams.mElementVector.size() == 3)
 		{
@@ -458,7 +453,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerRequireTags") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerRequireTags"))
 	{
 		if (theParams.mElementVector.size() == 3)
 		{
@@ -477,7 +472,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerExcludeTags") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerExcludeTags"))
 	{
 		if (theParams.mElementVector.size() == 3)
 		{
@@ -496,7 +491,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerPointRange") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerPointRange"))
 	{
 		if (theParams.mElementVector.size() == 4)
 		{
@@ -523,7 +518,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetPointSize") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetPointSize"))
 	{
 		if (theParams.mElementVector.size() == 3)
 		{
@@ -545,7 +540,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetHeight") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetHeight"))
 	{
 		if (theParams.mElementVector.size() == 3)
 		{
@@ -567,7 +562,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetImage") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetImage"))
 	{
 		if (theParams.mElementVector.size() == 3)
 		{
@@ -584,8 +579,10 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 
 				if ((Image*)anImage != nullptr)
 				{
+#ifndef PVZP_LOW_MEMORY
 					if (isNew)
 						anImage->Palletize();
+#endif
 					aLayer->mImage = anImage;
 				}
 				else
@@ -600,7 +597,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetDrawMode") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetDrawMode"))
 	{
 		if (theParams.mElementVector.size() == 3)
 		{
@@ -622,7 +619,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetColorMult") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetColorMult"))
 	{
 		if (theParams.mElementVector.size() == 3)
 		{
@@ -638,7 +635,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetColorAdd") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetColorAdd"))
 	{
 		if (theParams.mElementVector.size() == 3)
 		{
@@ -654,7 +651,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetAscent") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetAscent"))
 	{
 		if (theParams.mElementVector.size() == 3)
 		{
@@ -676,7 +673,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetAscentPadding") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetAscentPadding"))
 	{
 		if (theParams.mElementVector.size() == 3)
 		{
@@ -698,7 +695,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetLineSpacingOffset") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetLineSpacingOffset"))
 	{
 		if (theParams.mElementVector.size() == 3)
 		{
@@ -720,7 +717,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetOffset") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetOffset"))
 	{
 		if (theParams.mElementVector.size() == 3)
 		{
@@ -738,7 +735,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetCharWidths") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetCharWidths"))
 	{
 		if (theParams.mElementVector.size() == 4)
 		{
@@ -767,7 +764,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetSpacing") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetSpacing"))
 	{
 		if (theParams.mElementVector.size() == 3)
 		{
@@ -792,7 +789,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetImageMap") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetImageMap"))
 	{
 		if (theParams.mElementVector.size() == 4)
 		{
@@ -857,7 +854,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetCharOffsets") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetCharOffsets"))
 	{
 		if (theParams.mElementVector.size() == 4)
 		{
@@ -895,7 +892,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetKerningPairs") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetKerningPairs"))
 	{
 		if (theParams.mElementVector.size() == 4)
 		{
@@ -930,7 +927,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetBaseOrder") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetBaseOrder"))
 	{
 		if (theParams.mElementVector.size() == 3)
 		{
@@ -952,7 +949,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetCharOrders") == 0)
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetCharOrders"))
 	{
 		if (theParams.mElementVector.size() == 4)
 		{
@@ -985,7 +982,7 @@ bool FontData::HandleCommand(const ListDataElement& theParams)
 		else
 			invalidNumParams = true;
 	}
-	else if (strcasecmp(aCmd.c_str(), "LayerSetExInfo") == 0) {}
+	else if (Sexy::StrEqualsIgnoreCase(aCmd, "LayerSetExInfo")) {}
 	else
 	{
 		Error("Unknown Command");
@@ -1056,9 +1053,7 @@ bool FontData::LoadLegacy(Image* theFontImage, const std::string& theFontDescFil
 
 	int aCharPos = 0;
 
-	// Use GetResourcePath to handle resource folder prefix
-	std::string aFilePath = GetResourcePath(theFontDescFileName);
-	FILE* aStream = fcaseopen(aFilePath.c_str(), "r");
+	FILE* aStream = OpenResourceFile(theFontDescFileName, "r");
 
 	if (aStream == nullptr)
 		return false;
@@ -1155,8 +1150,7 @@ ImageFont::ImageFont(Image* theFontImage)
 	mFontData->mFontLayerList.push_back(FontLayer(mFontData));
 	FontLayer* aFontLayer = &mFontData->mFontLayerList.back();
 
-	// Weird stray .first
-	(void)mFontData->mFontLayerMap.insert(FontLayerMap::value_type("", aFontLayer)).first;
+	mFontData->mFontLayerMap.emplace("", aFontLayer);
 
 	aFontLayer->mImage = (MemoryImage*)theFontImage;
 	aFontLayer->mDefaultHeight = aFontLayer->mImage->GetHeight();

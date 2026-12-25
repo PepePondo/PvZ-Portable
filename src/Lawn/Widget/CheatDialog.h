@@ -19,8 +19,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __CHEATDIALOG_H__
-#define __CHEATDIALOG_H__
+#ifndef PVZP_LAWN_WIDGET_CHEATDIALOG_H
+#define PVZP_LAWN_WIDGET_CHEATDIALOG_H
 
 #include "LawnDialog.h"
 #include "widget/EditListener.h"
@@ -28,7 +28,7 @@
 
 namespace Sexy
 {
-	class EditWidget;
+class EditWidget;
 }
 
 class CheatDialog : public LawnDialog, public EditListener

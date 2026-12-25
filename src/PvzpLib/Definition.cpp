@@ -23,21 +23,25 @@
 #include "PvzpParticle.h"
 #include "Trail.h"
 #include <assert.h>
+#include <climits>
+#include <cstddef>
 #include <cstring>
-#include <stddef.h>
-#include <sys/stat.h>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <span>
 #include <format>
 #include "PvzpDebug.h"
+#include "PvzpLog.h"
 #include "Definition.h"
 #include "zlib.h"
+#include "FileSystem.h"
 #include "paklib/PakInterface.h"
 #include "misc/PerfTimer.h"
 #include "misc/XMLParser.h"
 #include "../Resources.h"
 #include "Common.h"
+#include "Reanimator.h"
 
 constinit const DefSymbol gTrailFlagDefSymbols[] = {
 	{ .mSymbolValue = 0, .mSymbolName = "Loops" },                 { .mSymbolValue = -1, .mSymbolName = nullptr }
@@ -260,7 +264,7 @@ void* ReanimatorDefinitionConstructor(void* thePointer)
 }
 
 unsigned int DefGetSizeString(const char** theValue) {
-	return strlen(*theValue) + sizeof(unsigned int);
+	return static_cast<unsigned int>(strlen(*theValue) + sizeof(unsigned int));
 }
 
 unsigned int DefinitionGetArraySize(DefinitionArrayDef* theValue, const DefMap* theDefMap) {
@@ -279,14 +283,14 @@ unsigned int DefGetSizeImage(Image** theValue) {
 	std::string aImagePath{};
 	if (*theValue)
 		PvzpFindImagePath(*theValue, &aImagePath);
-	return aImagePath.length() + sizeof(unsigned int);
+	return static_cast<unsigned int>(aImagePath.length() + sizeof(unsigned int));
 }
 
 unsigned int DefGetSizeFont(_Font** theValue) {
 	std::string aFontPath{};
 	if (*theValue)
 		PvzpFindFontPath(*theValue, &aFontPath);
-	return aFontPath.length() + sizeof(unsigned int);
+	return static_cast<unsigned int>(aFontPath.length() + sizeof(unsigned int));
 }
 
 unsigned int DefinitionGetDeepSize(const DefMap* theDefMap, void* theDefinition) {
@@ -375,102 +379,167 @@ bool DefinitionLoadXML(const std::string& theFileName, const DefMap* theDefMap, 
 	return DefinitionCompileAndLoad(theFileName, theDefMap, theDefinition);
 }
 
-inline bool DefReadFromCacheArray(void*& theReadPtr, DefinitionArrayDef* theArray, const DefMap* theDefMap)
+class ByteSpanReader
+{
+	std::span<const std::byte> mRemaining;
+
+public:
+	ByteSpanReader(const void* theData, size_t theSize) noexcept
+		: mRemaining(static_cast<const std::byte*>(theData), theSize) {}
+
+	bool Read(void* theDst, size_t theSize) noexcept
+	{
+		if (theSize > mRemaining.size())
+			return false;
+		if (theSize > 0)
+			std::memcpy(theDst, mRemaining.data(), theSize);
+		mRemaining = mRemaining.subspan(theSize);
+		return true;
+	}
+
+	template <typename T>
+	bool Read(T& theValue) noexcept { return Read(&theValue, sizeof(T)); }
+
+	size_t Remaining() const noexcept { return mRemaining.size(); }
+};
+
+class ByteSpanWriter
+{
+	std::span<std::byte> mRemaining;
+
+public:
+	ByteSpanWriter(void* theData, size_t theSize) noexcept
+		: mRemaining(static_cast<std::byte*>(theData), theSize) {}
+
+	bool Write(const void* theSrc, size_t theSize) noexcept
+	{
+		if (theSize > mRemaining.size())
+			return false;
+		if (theSize > 0)
+			std::memcpy(mRemaining.data(), theSrc, theSize);
+		mRemaining = mRemaining.subspan(theSize);
+		return true;
+	}
+
+	template <typename T>
+	bool Write(const T& theValue) noexcept { return Write(&theValue, sizeof(T)); }
+};
+
+static bool DefMapReadFromCache(ByteSpanReader& theReader, const DefMap* theDefMap, void* theDefinition);
+static void DefMapWriteToCache(ByteSpanWriter& theWriter, const DefMap* theDefMap, void* theDefinition);
+
+static bool DefReadFromCacheArray(ByteSpanReader& theReader, DefinitionArrayDef* theArray, const DefMap* theDefMap)
 {
 	int aDefSize;
-	SMemR(theReadPtr, &aDefSize, sizeof(int));  // read the cached definition struct size
-	if (aDefSize != theDefMap->mDefSize)
+	if (!theReader.Read(aDefSize) || aDefSize != theDefMap->mDefSize)
 	{
 		PvzpLogLn("cache has old def: array size");
 		return false;
 	}
+	if (theArray->mArrayCount < 0)
+		return false;
 	if (theArray->mArrayCount == 0)
 		return true;
 
-	int aArraySize = aDefSize * theArray->mArrayCount;
-	theArray->mArrayData = DefinitionAlloc(aArraySize);
-	SMemR(theReadPtr, theArray->mArrayData, aArraySize);  // bulk-read the raw data; pointers are fixed below via theDefMap
+	const size_t aElemSize = static_cast<size_t>(aDefSize);
+	const size_t aCount = static_cast<size_t>(theArray->mArrayCount);
+	if (aCount > theReader.Remaining() / aElemSize || aCount > static_cast<size_t>(INT_MAX) / aElemSize)
+		return false;
+
+	const size_t aArraySize = aElemSize * aCount;
+	theArray->mArrayData = DefinitionAlloc(static_cast<int>(aArraySize));
+	theReader.Read(theArray->mArrayData, aArraySize);  // bulk-read the raw data; pointers are fixed below via theDefMap
 	for (int i = 0; i < theArray->mArrayCount; i++)
-		if (!DefMapReadFromCache(theReadPtr, theDefMap, (void*)((intptr_t)theArray->mArrayData + theDefMap->mDefSize * i)))  // the last argument is pData[i]
+		if (!DefMapReadFromCache(theReader, theDefMap, static_cast<std::byte*>(theArray->mArrayData) + aElemSize * static_cast<size_t>(i)))
 			return false;
 	return true;
 }
 
-inline bool DefReadFromCacheFloatTrack(void*& theReadPtr, FloatParameterTrack* theTrack)
+static bool DefReadFromCacheFloatTrack(ByteSpanReader& theReader, FloatParameterTrack* theTrack)
 {
 	int& aCountNodes = theTrack->mCountNodes;
-	SMemR(theReadPtr, &aCountNodes, sizeof(int));
+	if (!theReader.Read(aCountNodes) || aCountNodes < 0)
+		return false;
 	if (aCountNodes > 0)
 	{
-		int aSize = aCountNodes * sizeof(FloatParameterTrackNode);
-		FloatParameterTrackNode* aPtr = (FloatParameterTrackNode*)DefinitionAlloc(aSize);
+		if (static_cast<size_t>(aCountNodes) > theReader.Remaining() / sizeof(FloatParameterTrackNode))
+			return false;
+		auto aPtr = static_cast<FloatParameterTrackNode*>(DefinitionAlloc(aCountNodes * sizeof(FloatParameterTrackNode)));
 		theTrack->mNodes = aPtr;
-		SMemR(theReadPtr, aPtr, aSize);
+		theReader.Read(aPtr, static_cast<size_t>(aCountNodes) * sizeof(FloatParameterTrackNode));
 	}
 	return true;
 }
 
-inline bool DefReadFromCacheString(void*& theReadPtr, const char** theString)
+static bool ReadCacheLength(ByteSpanReader& theReader, int& theLen)
+{
+	return theReader.Read(theLen) && theLen >= 0 && static_cast<size_t>(theLen) <= theReader.Remaining();
+}
+
+static bool DefReadFromCacheString(ByteSpanReader& theReader, const char** theString)
 {
 	int aLen;
-	SMemR(theReadPtr, &aLen, sizeof(int));
+	if (!ReadCacheLength(theReader, aLen))
+		return false;
 	if (aLen == 0)
 		*theString = "";
 	else
 	{
 		auto aPtr = static_cast<char*>(DefinitionAlloc(aLen + 1));
 		*theString = aPtr;
-		SMemR(theReadPtr, aPtr, aLen);
+		theReader.Read(aPtr, static_cast<size_t>(aLen));
 		aPtr[aLen] = '\0';
 	}
 	return true;
 }
 
-inline bool DefReadFromCacheImage(void*& theReadPtr, Image** theImage)
+static bool DefReadFromCacheImage(ByteSpanReader& theReader, Image** theImage)
 {
 	int aLen;
-	SMemR(theReadPtr, &aLen, sizeof(int));
-	std::string aImageName(aLen, '\0');
-	SMemR(theReadPtr, aImageName.data(), aLen);
+	if (!ReadCacheLength(theReader, aLen))
+		return false;
+	std::string aImageName(static_cast<size_t>(aLen), '\0');
+	theReader.Read(aImageName.data(), static_cast<size_t>(aLen));
 
 	*theImage = nullptr;
-	return aImageName[0] == '\0' || DefinitionLoadImage(theImage, aImageName);
+	return aImageName.empty() || DefinitionLoadImage(theImage, aImageName);
 }
 
-inline bool DefReadFromCacheFont(void*& theReadPtr, _Font** theFont)
+static bool DefReadFromCacheFont(ByteSpanReader& theReader, _Font** theFont)
 {
 	int aLen;
-	SMemR(theReadPtr, &aLen, sizeof(int));
-	std::string aFontName(aLen, '\0');
-	SMemR(theReadPtr, aFontName.data(), aLen);
+	if (!ReadCacheLength(theReader, aLen))
+		return false;
+	std::string aFontName(static_cast<size_t>(aLen), '\0');
+	theReader.Read(aFontName.data(), static_cast<size_t>(aLen));
 
 	*theFont = nullptr;
-	return aFontName[0] == '\0' || DefinitionLoadFont(theFont, aFontName);
+	return aFontName.empty() || DefinitionLoadFont(theFont, aFontName);
 }
 
-bool DefMapReadFromCache(void*& theReadPtr, const DefMap* theDefMap, void* theDefinition)
+static bool DefMapReadFromCache(ByteSpanReader& theReader, const DefMap* theDefMap, void* theDefinition)
 {
 	// Fix up the pointer-typed members of theDefinition
 	for (const DefField* aField = theDefMap->mMapFields; *aField->mFieldName != '\0'; aField++)
 	{
 		bool aSucceed = true;
-		void* aDest = (void*)((intptr_t)theDefinition + aField->mFieldOffset);
+		void* aDest = static_cast<std::byte*>(theDefinition) + aField->mFieldOffset;
 		switch (aField->mFieldType)
 		{
 		case DefFieldType::DT_STRING:
-			aSucceed = DefReadFromCacheString(theReadPtr, (const char**)aDest);
+			aSucceed = DefReadFromCacheString(theReader, (const char**)aDest);
 			break;
 		case DefFieldType::DT_ARRAY:
-			aSucceed = DefReadFromCacheArray(theReadPtr, (DefinitionArrayDef*)aDest, (const DefMap*)aField->mExtraData);
+			aSucceed = DefReadFromCacheArray(theReader, (DefinitionArrayDef*)aDest, (const DefMap*)aField->mExtraData);
 			break;
 		case DefFieldType::DT_IMAGE:
-			aSucceed = DefReadFromCacheImage(theReadPtr, (Image**)aDest);
+			aSucceed = DefReadFromCacheImage(theReader, (Image**)aDest);
 			break;
 		case DefFieldType::DT_FONT:
-			aSucceed = DefReadFromCacheFont(theReadPtr, (_Font**)aDest);
+			aSucceed = DefReadFromCacheFont(theReader, (_Font**)aDest);
 			break;
 		case DefFieldType::DT_TRACK_FLOAT:
-			aSucceed = DefReadFromCacheFloatTrack(theReadPtr, (FloatParameterTrack*)aDest);
+			aSucceed = DefReadFromCacheFloatTrack(theReader, (FloatParameterTrack*)aDest);
 			break;
 		default:
 			break;
@@ -482,29 +551,29 @@ bool DefMapReadFromCache(void*& theReadPtr, const DefMap* theDefMap, void* theDe
 	return true;
 }
 
-uint DefinitionCalcHashSymbolMap(int aSchemaHash, const DefSymbol* theSymbolMap)
+static uint32_t DefinitionCalcHashSymbolMap(uint32_t aSchemaHash, const DefSymbol* theSymbolMap)
 {
 	while (theSymbolMap->mSymbolName != nullptr)
 	{
-		aSchemaHash = crc32(aSchemaHash, (const Bytef*)theSymbolMap->mSymbolName, strlen(theSymbolMap->mSymbolName));
-		aSchemaHash = crc32(aSchemaHash, (const Bytef*)&theSymbolMap->mSymbolValue, sizeof(int));
+		aSchemaHash = static_cast<uint32_t>(crc32(aSchemaHash, (const Bytef*)theSymbolMap->mSymbolName, static_cast<uInt>(strlen(theSymbolMap->mSymbolName))));
+		aSchemaHash = static_cast<uint32_t>(crc32(aSchemaHash, (const Bytef*)&theSymbolMap->mSymbolValue, sizeof(int)));
 		theSymbolMap++;
 	}
 	return aSchemaHash;
 }
 
-uint DefinitionCalcHashDefMap(int aSchemaHash, const DefMap* theDefMap, PvzpList<const DefMap*>& theProgressMaps)
+static uint32_t DefinitionCalcHashDefMap(uint32_t aSchemaHash, const DefMap* theDefMap, PvzpList<const DefMap*>& theProgressMaps)
 {
 	for (PvzpListNode<const DefMap*>* aNode = theProgressMaps.mHead; aNode != nullptr; aNode = aNode->mNext)
 		if (aNode->mValue == theDefMap)
 			return aSchemaHash;
 	theProgressMaps.AddTail(theDefMap);
 
-	aSchemaHash = crc32(aSchemaHash, (Bytef*)&theDefMap->mDefSize, sizeof(int));
+	aSchemaHash = static_cast<uint32_t>(crc32(aSchemaHash, (const Bytef*)&theDefMap->mDefSize, sizeof(int)));
 	for (const DefField* aField = theDefMap->mMapFields; *aField->mFieldName != '\0'; aField++)
 	{
-		aSchemaHash = crc32(aSchemaHash, (Bytef*)&aField->mFieldType, sizeof(DefFieldType));
-		aSchemaHash = crc32(aSchemaHash, (Bytef*)&aField->mFieldOffset, sizeof(int));
+		aSchemaHash = static_cast<uint32_t>(crc32(aSchemaHash, (const Bytef*)&aField->mFieldType, sizeof(DefFieldType)));
+		aSchemaHash = static_cast<uint32_t>(crc32(aSchemaHash, (const Bytef*)&aField->mFieldOffset, sizeof(int)));
 		switch (aField->mFieldType)
 		{
 		case DefFieldType::DT_ENUM:
@@ -521,11 +590,12 @@ uint DefinitionCalcHashDefMap(int aSchemaHash, const DefMap* theDefMap, PvzpList
 	return aSchemaHash;
 }
 
-uint DefinitionCalcHash(const DefMap* theDefMap)
+static uint32_t DefinitionCalcHash(const DefMap* theDefMap)
 {
 	// Uninitialised!!
 	PvzpList<const DefMap*> aProgressMaps = PvzpList<const DefMap*>();
-	uint aResult = DefinitionCalcHashDefMap(crc32(0L, (Bytef*)Z_NULL, 0) + 1, theDefMap, aProgressMaps);
+	const uint32_t aInitialHash = static_cast<uint32_t>(crc32(0L, (Bytef*)Z_NULL, 0)) + 1;
+	uint32_t aResult = DefinitionCalcHashDefMap(aInitialHash, theDefMap, aProgressMaps);
 
 	// PvzpList destructor is called upon it going out of scope.
 	return aResult;
@@ -549,7 +619,7 @@ void* DefinitionUncompressCompiledBuffer(void* theCompressedBuffer, size_t theCo
 	Bytef* aUncompressedBuffer = (Bytef*)DefinitionAlloc(aHeader->mUncompressedSize);
 	Bytef* aSrc = (Bytef*)((intptr_t)theCompressedBuffer + sizeof(CompressedDefinitionHeader));  // the compressed data starts right after the header
 	// BuGFIXX!!
-	ulong aUncompressedSizeResult = aHeader->mUncompressedSize;  // out-param receiving the actual uncompressed size
+	uLongf aUncompressedSizeResult = aHeader->mUncompressedSize;  // out-param receiving the actual uncompressed size
 	[[maybe_unused]] int aResult = uncompress(aUncompressedBuffer, &aUncompressedSizeResult, aSrc, theCompressedBufferSize - sizeof(CompressedDefinitionHeader));  // Compiler can't work out that this is used in the Debug build
 	PVZP_ASSERT(aResult == Z_OK);
 	PVZP_ASSERT(aUncompressedSizeResult == aHeader->mUncompressedSize);
@@ -605,17 +675,16 @@ bool DefinitionReadCompiledFile(const std::string& theCompiledFilePath, const De
 		static_cast<uint8_t*>(DefinitionUncompressCompiledBuffer(aCompressedBuffer.data(), aCompressedSize, aUncompressedSize, theCompiledFilePath)));
 	if (!aUncompressedBuffer) return false;
 
-	uint aDefHash = DefinitionCalcHash(theDefMap);  // CRC checked against the stored hash below
-	if (aUncompressedSize < theDefMap->mDefSize + sizeof(uint)) {
+	uint32_t aDefHash = DefinitionCalcHash(theDefMap);  // CRC checked against the stored hash below
+	if (aUncompressedSize < theDefMap->mDefSize + sizeof(uint32_t)) {
 		PvzpLogLn("Compiled file size too small: {}", theCompiledFilePath);
 		return false;
 	} // must hold the definition data plus the stored hash
 
 
-	// aBufferPtr advances while reading; the original pointer is kept to measure the read size
-	void* aBufferPtr = aUncompressedBuffer.get();
-	uint aCashHash;
-	SMemR(aBufferPtr, &aCashHash, sizeof(uint));  // read the stored CRC hash
+	ByteSpanReader aReader(aUncompressedBuffer.get(), aUncompressedSize);
+	uint32_t aCashHash = 0;
+	aReader.Read(aCashHash);  // read the stored CRC hash
 	if (aCashHash != aDefHash) {
 		PvzpLogLn("Compiled file schema wrong: {}", theCompiledFilePath);
 		return false;
@@ -623,11 +692,10 @@ bool DefinitionReadCompiledFile(const std::string& theCompiledFilePath, const De
 
 	// Bulk-read the raw definition data: non-pointer members are read correctly,
 	// while pointer members become wild pointers fixed up by DefMapReadFromCache() below
-	SMemR(aBufferPtr, theDefinition, theDefMap->mDefSize);
+	aReader.Read(theDefinition, theDefMap->mDefSize);
 	// Fix up the wild pointers; the result is returned below
-	bool aResult = DefMapReadFromCache(aBufferPtr, theDefMap, theDefinition);
-	size_t aReadMemSize = (uintptr_t)aBufferPtr - (uintptr_t)aUncompressedBuffer.get();
-	if (aResult && aReadMemSize != aUncompressedSize) {
+	bool aResult = DefMapReadFromCache(aReader, theDefMap, theDefinition);
+	if (aResult && aReader.Remaining() != 0) {
 		PvzpLogLn("Compiled file wrong size: {}", theCompiledFilePath);
 		return false;
 	}
@@ -636,13 +704,8 @@ bool DefinitionReadCompiledFile(const std::string& theCompiledFilePath, const De
 
 bool IsFileInPakFile(const std::string& theFilePath)
 {
-	PFILE* pFile = p_fopen(theFilePath.c_str(), "rb");
-	bool aIsInPak = pFile && !pFile->mFP;  // files opened from the pak have no backing file, so mFP is null
-	if (pFile)
-	{
-		p_fclose(pFile);
-	}
-	return aIsInPak;
+	PFilePtr aFile = OpenPakFile(theFilePath.c_str(), "rb");
+	return aFile && !aFile->mFP;  // files opened from the pak have no backing file, so mFP is null
 }
 
 bool DefinitionIsCompiled(const std::string& theXMLFilePath)
@@ -675,6 +738,13 @@ void DefinitionFillWithDefaults(const DefMap* theDefMap, void* theDefinition)
 	for (const DefField* aField = theDefMap->mMapFields; *aField->mFieldName != '\0'; aField++)
 		if (aField->mFieldType == DefFieldType::DT_STRING)
 			*(const char**)((uintptr_t)theDefinition + aField->mFieldOffset) = "";
+}
+
+void DefinitionXmlError(XMLParser* theXmlParser, std::string_view theMessage)
+{
+	int aLine = theXmlParser->GetCurrentLineNum();
+	std::string aFileName = theXmlParser->GetFileName();
+	PvzpLogLn("{}({}): XML Definition Error: {}", aFileName, aLine, theMessage);
 }
 
 bool DefinitionReadXMLString(XMLParser* theXmlParser, std::string& theValue)
@@ -712,7 +782,7 @@ bool DefSymbolValueFromString(const DefSymbol* theSymbolMap, const char* theName
 {
 	while (theSymbolMap->mSymbolName != nullptr)
 	{
-		if (strcasecmp(theName, theSymbolMap->mSymbolName) == 0)
+		if (Sexy::StrEqualsIgnoreCase(theName, theSymbolMap->mSymbolName))
 		{
 			*theResultValue = theSymbolMap->mSymbolValue;
 			return true;
@@ -731,7 +801,7 @@ bool DefinitionReadIntField(XMLParser* theXmlParser, int* theValue)
 	if (sscanf(aStringValue.c_str(), "%d", theValue) == 1)
 		return true;
 
-	DefinitionXmlError(theXmlParser, "Can't parse int value '{}'", aStringValue);
+	DefinitionXmlError(theXmlParser, std::format("Can't parse int value '{}'", aStringValue));
 	return false;
 }
 
@@ -744,7 +814,7 @@ bool DefinitionReadFloatField(XMLParser* theXmlParser, float* theValue)
 	if (sscanf(aStringValue.c_str(), "%f", theValue) == 1)
 		return true;
 
-	DefinitionXmlError(theXmlParser, "Can't parse float value '{}'", aStringValue);
+	DefinitionXmlError(theXmlParser, std::format("Can't parse float value '{}'", aStringValue));
 	return false;
 }
 
@@ -760,7 +830,7 @@ bool DefinitionReadStringField(XMLParser* theXmlParser, const char** theValue)
 	}
 	else
 	{
-		char* aPtr = static_cast<char*>(DefinitionAlloc(aStringValue.size() + 1));
+		char* aPtr = static_cast<char*>(DefinitionAlloc(static_cast<int>(aStringValue.size() + 1)));
 		memcpy(aPtr, aStringValue.c_str(), aStringValue.size() + 1);
 		*theValue = aPtr;
 	}
@@ -776,7 +846,7 @@ bool DefinitionReadEnumField(XMLParser* theXmlParser, int* theValue, const DefSy
 	if (DefSymbolValueFromString(theSymbolMap, aStringValue.c_str(), theValue))
 		return true;
 
-	DefinitionXmlError(theXmlParser, "Can't parse enum value '{}'", aStringValue);
+	DefinitionXmlError(theXmlParser, std::format("Can't parse enum value '{}'", aStringValue));
 	return false;
 }
 
@@ -789,7 +859,7 @@ bool DefinitionReadVector2Field(XMLParser* theXmlParser, SexyVector2* theValue)
 	if (sscanf(aStringValue.c_str(), "%f %f", &theValue->x, &theValue->y) == 2)
 		return true;
 
-	DefinitionXmlError(theXmlParser, "Can't parse vector2 value '{}'", aStringValue);
+	DefinitionXmlError(theXmlParser, std::format("Can't parse vector2 value '{}'", aStringValue));
 	return false;
 }
 
@@ -1010,16 +1080,16 @@ bool DefinitionReadFloatTrackField(XMLParser* theXmlParser, FloatParameterTrack*
     */
 
 	size_t alloc_size = aFloatTrackVec.size() * sizeof(FloatParameterTrackNode);
-	theTrack->mNodes = (FloatParameterTrackNode*)DefinitionAlloc(alloc_size);
+	theTrack->mNodes = (FloatParameterTrackNode*)DefinitionAlloc(static_cast<int>(alloc_size));
 	if (!theTrack->mNodes) return false;
 
 	::memcpy(theTrack->mNodes, aFloatTrackVec.data(), alloc_size);
-	theTrack->mCountNodes = aFloatTrackVec.size();
+	theTrack->mCountNodes = static_cast<int32_t>(aFloatTrackVec.size());
 
 	return true;
 }
 
-bool DefinitionReadFlagField(XMLParser* theXmlParser, const std::string& theElementName, uint* theResultValue, const DefSymbol* theSymbolMap)
+bool DefinitionReadFlagField(XMLParser* theXmlParser, const std::string& theElementName, uint32_t* theResultValue, const DefSymbol* theSymbolMap)
 {
 	int aValue;
 	if (!DefSymbolValueFromString(theSymbolMap, theElementName.c_str(), &aValue))
@@ -1032,7 +1102,7 @@ bool DefinitionReadFlagField(XMLParser* theXmlParser, const std::string& theElem
 	float aFlag; // This was obviously a bug, the casting is wrong, although amusingly it just woks since it's just a bit
 	if (sscanf(aStringValue.c_str(), "%f", &aFlag) != 1)
 	{
-		DefinitionXmlError(theXmlParser, "Can't parse int value '{}'", aStringValue);
+		DefinitionXmlError(theXmlParser, std::format("Can't parse int value '{}'", aStringValue));
 		return false;
 	}
 
@@ -1104,10 +1174,10 @@ bool DefinitionReadField(XMLParser* theXmlParser, const DefMap* theDefMap, void*
 	{
 		void* pVar = (void*)((uintptr_t)theDefinition + aField->mFieldOffset);
 		// Missing pvar field for some reason!
-		if (aField->mFieldType == DefFieldType::DT_FLAGS && DefinitionReadFlagField(theXmlParser, aXMLElement.mValue, (uint*)pVar, (const DefSymbol*)aField->mExtraData))
+		if (aField->mFieldType == DefFieldType::DT_FLAGS && DefinitionReadFlagField(theXmlParser, aXMLElement.mValue, (uint32_t*)pVar, (const DefSymbol*)aField->mExtraData))
 			return true;
 
-		if (strcasecmp(aXMLElement.mValue.c_str(), aField->mFieldName) == 0)
+		if (Sexy::StrEqualsIgnoreCase(aXMLElement.mValue, aField->mFieldName))
 		{
 			bool aSuccess;
 			switch (aField->mFieldType)
@@ -1147,11 +1217,11 @@ bool DefinitionReadField(XMLParser* theXmlParser, const DefMap* theDefMap, void*
 			if (aSuccess)
 				return true;
 
-			DefinitionXmlError(theXmlParser, "Failed to read '{}' field", aXMLElement.mValue);
+			DefinitionXmlError(theXmlParser, std::format("Failed to read '{}' field", aXMLElement.mValue));
 			return false;
 		}
 	}
-	DefinitionXmlError(theXmlParser, "Ignoring unknown element '{}'", aXMLElement.mValue);
+	DefinitionXmlError(theXmlParser, std::format("Ignoring unknown element '{}'", aXMLElement.mValue));
 	return false;
 }
 
@@ -1169,67 +1239,69 @@ bool DefinitionLoadMap(XMLParser* theXmlParser, const DefMap* theDefMap, void* t
 	return true;
 }
 
-void DefWriteToCacheString(void*& theWritePtr, const char** theValue) {
-	unsigned int aStringSize = strlen(*theValue);
-	SMemW(theWritePtr, &aStringSize, sizeof(unsigned int));
+static void DefWriteToCacheString(ByteSpanWriter& theWriter, const char** theValue) {
+	uint32_t aStringSize = static_cast<uint32_t>(strlen(*theValue));
+	theWriter.Write(aStringSize);
 	if (aStringSize > 0)
-		SMemW(theWritePtr, *theValue, aStringSize);
+		theWriter.Write(*theValue, aStringSize);
 }
 
-void DefWriteToCacheArray(void*& theWritePtr, DefinitionArrayDef* theValue, const DefMap* theDefMap) {
-	SMemW(theWritePtr, &theDefMap->mDefSize, sizeof(unsigned int));
-	SMemW(theWritePtr, theValue->mArrayData, theDefMap->mDefSize * theValue->mArrayCount);
+static void DefWriteToCacheArray(ByteSpanWriter& theWriter, DefinitionArrayDef* theValue, const DefMap* theDefMap) {
+	uint32_t aDefSize = static_cast<uint32_t>(theDefMap->mDefSize);
+	theWriter.Write(aDefSize);
+	theWriter.Write(theValue->mArrayData, static_cast<size_t>(aDefSize) * theValue->mArrayCount);
 	for (int i = 0; i < theValue->mArrayCount; ++i)
-		DefMapWriteToCache(theWritePtr, theDefMap, (void*)((intptr_t)theValue->mArrayData + i * theDefMap->mDefSize));
+		DefMapWriteToCache(theWriter, theDefMap, static_cast<std::byte*>(theValue->mArrayData) + i * theDefMap->mDefSize);
 }
 
-void DefWriteToCacheFloatTrack(void*& theWritePtr, FloatParameterTrack* theValue) {
-	SMemW(theWritePtr, &theValue->mCountNodes, sizeof(unsigned int));
-	if (theValue->mCountNodes > 0)
-		SMemW(theWritePtr, theValue->mNodes, theValue->mCountNodes * sizeof(FloatParameterTrackNode));
+static void DefWriteToCacheFloatTrack(ByteSpanWriter& theWriter, FloatParameterTrack* theValue) {
+	uint32_t aCountNodes = static_cast<uint32_t>(theValue->mCountNodes);
+	theWriter.Write(aCountNodes);
+	if (aCountNodes > 0)
+		theWriter.Write(theValue->mNodes, static_cast<size_t>(aCountNodes) * sizeof(FloatParameterTrackNode));
 }
 
-void DefWriteToCacheImage(void*& theWritePtr, Image** theValue) {
+static void DefWriteToCacheImage(ByteSpanWriter& theWriter, Image** theValue) {
 	std::string aImageName{};
 	if (*theValue)
 		PvzpFindImagePath(*theValue, &aImageName);
 
-	unsigned int aImageSize = aImageName.length();
-	SMemW(theWritePtr, &aImageSize, sizeof(unsigned int));
+	uint32_t aImageSize = static_cast<uint32_t>(aImageName.length());
+	theWriter.Write(aImageSize);
 	if (aImageSize > 0)
-		SMemW(theWritePtr, aImageName.c_str(), aImageSize);
+		theWriter.Write(aImageName.data(), aImageSize);
 }
 
-void DefWriteToCacheFont(void*& theWritePtr, _Font** theValue) {
+static void DefWriteToCacheFont(ByteSpanWriter& theWriter, _Font** theValue) {
 	std::string aFontName{};
 	if (*theValue) {
 		PvzpFindFontPath(*theValue, &aFontName);
 	}
 
-	unsigned int aFontSize = aFontName.length();
-	SMemW(theWritePtr, &aFontSize, sizeof(unsigned int));
+	uint32_t aFontSize = static_cast<uint32_t>(aFontName.length());
+	theWriter.Write(aFontSize);
 	if (aFontSize > 0)
-		SMemW(theWritePtr, aFontName.c_str(), aFontSize);
+		theWriter.Write(aFontName.data(), aFontSize);
 }
 
-void DefMapWriteToCache(void*& theWritePtr, const DefMap* theDefMap, void* theDefinition) {
+static void DefMapWriteToCache(ByteSpanWriter& theWriter, const DefMap* theDefMap, void* theDefinition) {
 	for (const DefField* aField = theDefMap->mMapFields; *aField->mFieldName != '\0'; aField++) {
-		void* aDest = (void*)((intptr_t)theDefinition + aField->mFieldOffset);
+		void* aDest = static_cast<std::byte*>(theDefinition) + aField->mFieldOffset;
 		switch (aField->mFieldType) {
 		case DefFieldType::DT_STRING:
-			DefWriteToCacheString(theWritePtr, (const char**)aDest);
+			DefWriteToCacheString(theWriter, (const char**)aDest);
 			break;
 		case DefFieldType::DT_ARRAY:
-			DefWriteToCacheArray(theWritePtr, (DefinitionArrayDef*)aDest, (const DefMap*)aField->mExtraData);
+			DefWriteToCacheArray(theWriter, (DefinitionArrayDef*)aDest, (const DefMap*)aField->mExtraData);
 			break;
 		case DefFieldType::DT_TRACK_FLOAT:
-			DefWriteToCacheFloatTrack(theWritePtr, (FloatParameterTrack*)aDest);
+			DefWriteToCacheFloatTrack(theWriter, (FloatParameterTrack*)aDest);
 			break;
 		case DefFieldType::DT_IMAGE:
-			DefWriteToCacheImage(theWritePtr, (Image**)aDest);
+			DefWriteToCacheImage(theWriter, (Image**)aDest);
 			break;
 		case DefFieldType::DT_FONT:
-			DefWriteToCacheFont(theWritePtr, (_Font**)aDest);
+			DefWriteToCacheFont(theWriter, (_Font**)aDest);
 			break;
 		default:
 			break;
@@ -1239,38 +1311,29 @@ void DefMapWriteToCache(void*& theWritePtr, const DefMap* theDefMap, void* theDe
 
 void* DefinitionCompressCompiledBuffer(void* theBuffer, unsigned int theBufferSize, unsigned int* theResultSize) {
 	uLongf aCompressedSize = compressBound(theBufferSize);
-	auto aCompressedBuffer = (CompressedDefinitionHeader*)DefinitionAlloc(aCompressedSize + sizeof(CompressedDefinitionHeader));
+	auto aCompressedBuffer = (CompressedDefinitionHeader*)DefinitionAlloc(static_cast<int>(aCompressedSize + sizeof(CompressedDefinitionHeader)));
 	compress((Bytef*)((uintptr_t)aCompressedBuffer + sizeof(CompressedDefinitionHeader)), &aCompressedSize, (Bytef*)theBuffer, theBufferSize);
 	aCompressedBuffer->mCookie = 0xDEADFED4;
 	aCompressedBuffer->mUncompressedSize = theBufferSize;
-	*theResultSize = aCompressedSize + sizeof(CompressedDefinitionHeader);
+	*theResultSize = static_cast<unsigned int>(aCompressedSize + sizeof(CompressedDefinitionHeader));
 	return aCompressedBuffer;
 }
 
 bool DefinitionWriteCompiledFile(const std::string& theCompiledFilePath, const DefMap* theDefMap, void* theDefinition) {
 	unsigned int aCompressedSize = 0;
-	unsigned int aDefSize = DefinitionGetSize(theDefMap, theDefinition) + sizeof(unsigned int);
+	uint32_t aDefSize = DefinitionGetSize(theDefMap, theDefinition) + sizeof(uint32_t);
 	std::vector<uint8_t> aDefBasePtr(aDefSize);
-	void* aDef = aDefBasePtr.data();
-	uint aDefHash = DefinitionCalcHash(theDefMap);
+	uint32_t aDefHash = DefinitionCalcHash(theDefMap);
 
-	SMemW(aDef, &aDefHash, sizeof(uint));
-	SMemW(aDef, theDefinition, theDefMap->mDefSize);
-	DefMapWriteToCache(aDef, theDefMap, theDefinition);
+	ByteSpanWriter aWriter(aDefBasePtr.data(), aDefBasePtr.size());
+	aWriter.Write(aDefHash);
+	aWriter.Write(theDefinition, theDefMap->mDefSize);
+	DefMapWriteToCache(aWriter, theDefMap, theDefinition);
 	std::unique_ptr<uint8_t[]> aCompressedDef(
 		static_cast<uint8_t*>(DefinitionCompressCompiledBuffer(aDefBasePtr.data(), aDefSize, &aCompressedSize)));
 
 	std::string aFullCompiledPath = DefinitionGetCompiledCacheFullPath(theCompiledFilePath);
-	std::string aFilePath = GetFileDir(aFullCompiledPath);
-	MkDir(aFilePath);
-
-	std::ofstream aFileStream(Sexy::PathFromU8(aFullCompiledPath), std::ios::binary);
-	if (aFileStream) {
-		aFileStream.write(reinterpret_cast<const char*>(aCompressedDef.get()), (std::streamsize)aCompressedSize);
-		return aFileStream.good();
-	}
-
-	return false;
+	return Sexy::WriteDiskFile(Sexy::PathFromU8(aFullCompiledPath), aCompressedDef.get(), aCompressedSize);
 }
 
 bool DefinitionCompileFile(const std::string& theXMLFilePath, const std::string& theCompiledFilePath, const DefMap* theDefMap, void* theDefinition)
@@ -1289,7 +1352,7 @@ bool DefinitionCompileFile(const std::string& theXMLFilePath, const std::string&
 
 bool DefinitionCompileAndLoad(const std::string& theXMLFilePath, const DefMap* theDefMap, void* theDefinition)
 {
-#ifdef PVZ_DEBUG
+#ifdef PVZP_DEBUG
 	const bool aRequireCompiledUpToDate = true;
 #else
 	const bool aRequireCompiledUpToDate = false;
@@ -1310,7 +1373,7 @@ bool DefinitionCompileAndLoad(const std::string& theXMLFilePath, const DefMap* t
 	if (aResult)
 		return true;
 
-#ifndef PVZ_DEBUG
+#ifndef PVZP_DEBUG
 	PvzpErrorMessageBox(std::format("missing resource {}", aCompiledFilePath), "Error");
 	exit(0);
 #endif
@@ -1345,6 +1408,7 @@ void DefinitionFreeArrayField(DefinitionArrayDef* theArray, const DefMap* theDef
 		DefinitionFreeMap(theDefMap, (void*)((intptr_t)theArray->mArrayData + theDefMap->mDefSize * i));  // the last argument is pData[i]
 	delete[] (char *)theArray->mArrayData;
 	theArray->mArrayData = nullptr;
+	theArray->mArrayCount = 0;
 }
 
 void DefinitionFreeMap(const DefMap* theDefMap, void* theDefinition)
@@ -1355,8 +1419,13 @@ void DefinitionFreeMap(const DefMap* theDefMap, void* theDefinition)
 		switch (aField->mFieldType)
 		{
 		case DefFieldType::DT_STRING:
+		{
+			const char* aString = *(const char**)aVar;
+			if (aString != nullptr && *aString != '\0')
+				delete[] aString;
 			*(const char**)aVar = nullptr;
 			break;
+		}
 		case DefFieldType::DT_ARRAY:
 			DefinitionFreeArrayField((DefinitionArrayDef*)aVar, (const DefMap*)aField->mExtraData);
 			break;
@@ -1364,6 +1433,7 @@ void DefinitionFreeMap(const DefMap* theDefMap, void* theDefinition)
 			if (((FloatParameterTrack*)aVar)->mCountNodes != 0)
 				delete[]((FloatParameterTrack*)aVar)->mNodes;
 			((FloatParameterTrack*)aVar)->mNodes = nullptr;
+			((FloatParameterTrack*)aVar)->mCountNodes = 0;
 			break;
 		default:
 			break;

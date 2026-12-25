@@ -18,11 +18,12 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
+#include <cstring>
+#include <cstdint>
 
 #include "PvzpList.h"
 #include "PvzpDebug.h"
 #include "PvzpCommon.h"
-#include "misc/Debug.h"
 
 void PvzpAllocator::Initialize(int theGrowCount, int theItemSize)
 {

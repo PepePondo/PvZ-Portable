@@ -7,13 +7,14 @@
 #   ./wasm/build-wasm.sh --deps     # also build libopenmpt and fetch SDL3_mixer
 #
 # Output:
-#   build-wasm/pvz-portable.html  — the main page
+#   build-wasm/index.html         — entry page (copy of pvz-portable.html)
 #   build-wasm/pvz-portable.js    — Emscripten glue
 #   build-wasm/pvz-portable.wasm  — WebAssembly binary
+#   build-wasm/sw.js, manifest.webmanifest, shell.js, zip.js, icons/ — PWA app shell
 #
 # To serve locally:
 #   python3 -m http.server 8080 --directory build-wasm
-#   Then open http://localhost:8080/pvz-portable.html
+#   Then open http://localhost:8080/
 
 set -euo pipefail
 
@@ -30,14 +31,14 @@ fi
 NPROC="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 OPENMPT_PREFIX="${BUILD_DIR}/openmpt-prefix"
 MIXER_SRC="${BUILD_DIR}/SDL_mixer-src"
-SYSROOT="$(em-config EMSCRIPTEN_ROOT)/cache/sysroot"
+SYSROOT="$(em-config CACHE)/sysroot"
 
 if [[ "${1:-}" != "--deps" && ! -d "${MIXER_SRC}" ]]; then
     echo "SDL3_mixer sources are missing. Run ./wasm/build-wasm.sh --deps first." >&2
     exit 1
 fi
 
-embuilder build sdl3 vorbis
+embuilder build sysroot sdl3 vorbis
 
 if [[ "${1:-}" == "--deps" ]]; then
     if [ ! -f "${OPENMPT_PREFIX}/lib/libopenmpt.a" ]; then
@@ -97,10 +98,11 @@ cmake --build "${BUILD_DIR}" -j"${NPROC}"
 
 echo ""
 echo "Build complete! Output files:"
-echo "  ${BUILD_DIR}/pvz-portable.html"
+echo "  ${BUILD_DIR}/index.html"
 echo "  ${BUILD_DIR}/pvz-portable.js"
 echo "  ${BUILD_DIR}/pvz-portable.wasm"
+echo "  ${BUILD_DIR}/sw.js"
 echo ""
 echo "To test locally:"
 echo "  python3 -m http.server 8080 --directory ${BUILD_DIR}"
-echo "  Then open http://localhost:8080/pvz-portable.html"
+echo "  Then open http://localhost:8080/"

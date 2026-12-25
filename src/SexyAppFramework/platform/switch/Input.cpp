@@ -24,7 +24,6 @@
 
 #include "SexyAppBase.h"
 #include "graphics/GLInterface.h"
-#include "graphics/GLImage.h"
 #include "widget/WidgetManager.h"
 
 using namespace Sexy;
@@ -85,7 +84,7 @@ void SexyAppBase::SetTextInputRect([[maybe_unused]] const Rect& theRect)
 {
 }
 
-bool SexyAppBase::ProcessDeferredMessages(bool singleMessage)
+bool SexyAppBase::ProcessDeferredMessages()
 {
 	if (!appletMainLoop())
 	{

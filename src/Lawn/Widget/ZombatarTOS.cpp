@@ -27,7 +27,6 @@
 #include "../System/PlayerInfo.h"
 #include "../../LawnApp.h"
 #include "../../Resources.h"
-#include "../../GameConstants.h"
 #include "../../ConstEnums.h"
 #include "../../PvzpLib/PvzpStringFile.h"
 #include "widget/Slider.h"
@@ -38,6 +37,7 @@
 #include "graphics/Graphics.h"
 
 #include <algorithm>
+#include <memory>
 
 using namespace Sexy;
 

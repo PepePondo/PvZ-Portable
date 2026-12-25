@@ -22,6 +22,8 @@
 #include "PvzpFoley.h"
 #include "PvzpDebug.h"
 #include "PvzpCommon.h"
+#include "../Resources.h"
+#include "sound/SoundInstance.h"
 #include "sound/SoundManager.h"
 
 int gFoleyParamArraySize;
@@ -146,15 +148,6 @@ FoleyInstance::FoleyInstance()
 FoleyTypeData::FoleyTypeData()
 {
 	mLastVariationPlayed = -1;
-}
-
-int PvzpDSoundInstance::GetSoundPosition()
-{
-	return 0;
-}
-
-void PvzpDSoundInstance::SetSoundPosition(int thePosition)
-{
 }
 
 void PvzpFoleyInitialize(const FoleyParams* theFoleyParamArray, int theFoleyParamArraySize)
@@ -338,14 +331,12 @@ void PvzpFoley::GamePause(bool theEnteringPause)
 				FoleyInstance* aFoleyInstance = &aFoleyData->mFoleyInstances[i];
 				if (aFoleyInstance->mRefCount != 0)
 				{
-					PvzpDSoundInstance* aSoundInstance = (PvzpDSoundInstance*)aFoleyInstance->mInstance;
+					SoundInstance* aSoundInstance = aFoleyInstance->mInstance;
 					if (theEnteringPause)
 					{
 						aFoleyInstance->mPaused = true;
-						{
-							aFoleyInstance->mPauseOffset = 0;
-							aSoundInstance->Stop();
-						}
+						aFoleyInstance->mPauseOffset = 0;
+						aSoundInstance->Stop();
 					}
 					else if (aFoleyInstance->mPaused)
 					{

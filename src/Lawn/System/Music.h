@@ -19,8 +19,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __MUSIC_H__
-#define __MUSIC_H__
+#ifndef PVZP_LAWN_SYSTEM_MUSIC_H
+#define PVZP_LAWN_SYSTEM_MUSIC_H
 
 #include <cstdint>
 #include <string>
@@ -29,7 +29,7 @@
 class LawnApp;
 namespace Sexy
 {
-	class MusicInterface;
+class MusicInterface;
 };
 
 enum MusicTune : int32_t
@@ -123,8 +123,7 @@ public:
 	void				MakeSureMusicIsPlaying(MusicTune theMusicTune);
 	void				FadeOut(int theFadeOutDuration);
 	void						SetupVolumeForTune(MusicTune theMusicTune, float theDrumsVolume, float theHihatsVolume);
-	unsigned long				GetMusicOrder(MusicFile theMusicFile);
-	void						MusicCreditScreenInit();
+	int				GetMusicOrder(MusicFile theMusicFile);
 };
 
 #endif

@@ -19,17 +19,24 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __CUTSCENE_H__
-#define __CUTSCENE_H__
+#ifndef PVZP_LAWN_CUTSCENE_H
+#define PVZP_LAWN_CUTSCENE_H
 
-#include "misc/KeyCodes.h"
-#include "Zombie.h"
 #include <memory>
+#include <string>
+#include <vector>
+#include "../ConstEnums.h"
+#include "misc/KeyCodes.h"
+#include "misc/ResourceGroupTracker.h"
 
 using namespace Sexy;
 class LawnApp;
 class Board;
 class ChallengeScreen;
+namespace Sexy
+{
+class Graphics;
+}
 
 class CutScene
 {
@@ -55,7 +62,7 @@ public:
 	bool                        mUpsellHideBoard;                 // Whether to hide the board during upsell
 	std::unique_ptr<ChallengeScreen> mUpsellChallengeScreen;      // The challenge screen inserted during upsell
 	bool                        mPreUpdatingBoard;                // Whether the board is pre-updating during scene setup
-	std::vector<std::string> mLoadedResourceNames;
+	Sexy::ResourceGroupTracker mResourceGroups;
 
 public:
 	CutScene();
@@ -85,7 +92,6 @@ public:
 	void             AdvanceCrazyDaveDialog(bool theJustSkipping);
 	void                        ShowShovel();
 	bool                        CanGetPacketUpgrade();
-	bool                        CanGetPacketUpgrade(int theIndex);
 	void                        FindPlaceForStreetZombies(ZombieType theZombieType, bool theZombieGrid[5][5], int& thePosX, int& thePosY);
 	void                        FindAndPlaceZombie(ZombieType theZombieType, bool theZombieGrid[5][5]);
 	static bool      Is2x2Zombie(ZombieType theZombieType);
@@ -107,9 +113,9 @@ public:
 	void                        LoadUpsellChallengeScreen();
 	void                        LoadUpsellBoardRoof();
 	void                        UpdateUpsell();
-	void                        DrawUpsell(Graphics* g);
+	void                        DrawUpsell(Sexy::Graphics* g);
 	void                        UpdateIntro();
-	void                        DrawIntro(Graphics* g);
+	void                        DrawIntro(Sexy::Graphics* g);
 	bool             ShouldRunUpsellBoard();
 };
 

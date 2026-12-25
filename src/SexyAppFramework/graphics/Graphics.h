@@ -22,9 +22,10 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __GRAPHICS_H__
-#define __GRAPHICS_H__
+#ifndef PVZP_SEXYAPPFRAMEWORK_GRAPHICS_GRAPHICS_H
+#define PVZP_SEXYAPPFRAMEWORK_GRAPHICS_GRAPHICS_H
 
+#include <list>
 #include "Common.h"
 #include "misc/Rect.h"
 #include "Color.h"
@@ -37,14 +38,6 @@ namespace Sexy
 class _Font;
 class SexyMatrix3;
 class Transform;
-
-struct Edge
-{
-	double mX;
-	double mDX;
-	int i;
-	double b;
-};
 
 class Graphics;
 
@@ -67,7 +60,8 @@ public:
 	bool					mFastStretch;
 	bool					mWriteColoredString;
 	bool					mLinearBlend;
-	bool					mIs3D;
+	bool					mIsScreenTarget;
+	ImageFilter				mFilter;
 
 public:
 	void					CopyStateFrom(const GraphicsState* theState);
@@ -84,19 +78,9 @@ public:
 		DRAWMODE_ADDITIVE
 	};
 
-	Edge*					mPFActiveEdgeList;
-	int						mPFNumActiveEdges;
-	static const Point*		mPFPoints;
-	int						mPFNumVertices;
-
 	GraphicsStateList		mStateStack;
 
 protected:
-	static int				PFCompareInd(const void* u, const void* v);
-	static int				PFCompareActive(const void* u, const void* v);
-	void					PFDelete(int i);
-	void					PFInsert(int i, int y);
-
 	void					DrawImageTransformHelper(Image* theImage, const Transform &theTransform, const Rect &theSrcRect, float x, float y, bool useFloat);
 
 public:
@@ -139,9 +123,6 @@ private:
 	bool					DrawLineClipHelper(double* theStartX, double* theStartY, double *theEndX, double* theEndY);
 public:
 	void					DrawLine(int theStartX, int theStartY, int theEndX, int theEndY);
-	void					DrawLineAA(int theStartX, int theStartY, int theEndX, int theEndY);
-	void					PolyFill(const Point *theVertexList, int theNumVertices, bool convex = false);
-	void					PolyFillAA(const Point *theVertexList, int theNumVertices, bool convex = false);
 
 	void					DrawImage(Image* theImage, int theX, int theY);
 	void					DrawImage(Image* theImage, int theX, int theY, const Rect& theSrcRect);
@@ -196,7 +177,7 @@ public:
 	int						DrawStringWordWrapped(std::string_view theLine, int theX, int theY, int theWrapWidth = 10000000, int theLineSpacing = -1, int theJustification = -1, int *theMaxWidth = nullptr); //works like DrawString but also word wraps
 	int						GetWordWrappedHeight(int theWidth, std::string_view theLine, int theLineSpacing = -1, int *theMaxWidth = nullptr);
 
-	bool					Is3D() { return mIs3D; }
+	bool					IsScreenTarget() const { return mIsScreenTarget; }
 };
 
 class GraphicsStateGuard
@@ -222,4 +203,4 @@ public:
 
 }
 
-#endif //__GRAPHICS_H__
+#endif //PVZP_SEXYAPPFRAMEWORK_GRAPHICS_GRAPHICS_H

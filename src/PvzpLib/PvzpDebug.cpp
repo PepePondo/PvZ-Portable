@@ -27,10 +27,7 @@
 #endif
 
 #include "PvzpDebug.h"
-#include "PvzpCommon.h"
-#include "misc/Debug.h"
-#include "../SexyAppFramework/Common.h"
-#include "../SexyAppFramework/SexyAppBase.h"
+#include "misc/Log.h"
 
 using namespace Sexy;
 
@@ -63,12 +60,12 @@ void PvzpFree(void* theBlock)
 	}
 }
 
-void PvzpAssertFailed(const char* theCondition, const char* theFile, int theLine)
+[[noreturn]] void PvzpAssertFailed(const char* theCondition, const char* theFile, int theLine)
 {
 	PvzpAssertReport(theCondition, theFile, theLine, "");
 }
 
-void PvzpAssertReport(const char* theCondition, const char* theFile, int theLine, std::string_view theMsg)
+[[noreturn]] void PvzpAssertReport(const char* theCondition, const char* theFile, int theLine, std::string_view theMsg)
 {
 	std::string aBuffer;
 	if (*theCondition != '\0')

@@ -19,8 +19,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __OPENMPTMUSIC_H__
-#define __OPENMPTMUSIC_H__
+#ifndef PVZP_SEXYAPPFRAMEWORK_SOUND_OPENMPTMUSIC_H
+#define PVZP_SEXYAPPFRAMEWORK_SOUND_OPENMPTMUSIC_H
 
 #include <SDL3/SDL.h>
 #include <libopenmpt/libopenmpt.h>
@@ -47,16 +47,16 @@ public:
 	int GetOrder() const;
 	void SetChannelVolume(int theChannel, double theVolume);
 
-private:
-	static void SDLCALL RenderCallback(void* theUserData, SDL_AudioStream* theStream, int theAdditionalAmount, int theTotalAmount);
-	void Render(int theByteCount);
-
 	openmpt_module_ext* mModuleExt = nullptr;
 	openmpt_module* mModule = nullptr;
 	openmpt_module_ext_interface_interactive mInteractive = {};
 	SDL_AudioStream* mStream = nullptr;
 	int mSampleRate = 44100;
 	std::array<float, 2048 * 2> mBuffer = {};
+
+private:
+	static void SDLCALL RenderCallback(void* theUserData, SDL_AudioStream* theStream, int theAdditionalAmount, int theTotalAmount);
+	void Render(int theByteCount);
 };
 
 }

@@ -19,12 +19,16 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __PVZPFOLEY_H__
-#define __PVZPFOLEY_H__
+#ifndef PVZP_PVZPLIB_PVZPFOLEY_H
+#define PVZP_PVZPLIB_PVZPFOLEY_H
 
 #include <cstdint>
-#include "../Resources.h"
-#include "sound/SDLSoundInstance.h"
+
+namespace Sexy
+{
+class SoundInstance;
+}
+
 using namespace Sexy;
 
 constexpr const int MAX_FOLEY_TYPES = 110;
@@ -170,24 +174,13 @@ extern const FoleyParams gLawnFoleyParamArray[static_cast<int>(FoleyType::NUM_FO
 
 // Foley sound declarations
 
-class PvzpDSoundInstance : public SDLSoundInstance
-{
-	friend class PvzpFoley;
-
-public:
-	PvzpDSoundInstance(SDLSoundManager* theSoundManager, MIX_Audio* theSourceSound) : SDLSoundInstance(theSoundManager, theSourceSound) { }
-
-	int      GetSoundPosition();
-	void     SetSoundPosition(int thePosition);
-};
-
 class FoleyInstance
 {
 public:
 	SoundInstance*      mInstance;
 	int                 mRefCount;
 	bool                mPaused;
-	uint                mStartTime;
+	uint32_t            mStartTime;
 	int                 mPauseOffset;
 
 public:

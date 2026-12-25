@@ -19,8 +19,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __NEWOPTIONSDIALOG_H__
-#define __NEWOPTIONSDIALOG_H__
+#ifndef PVZP_LAWN_WIDGET_NEWOPTIONSDIALOG_H
+#define PVZP_LAWN_WIDGET_NEWOPTIONSDIALOG_H
 
 #include "widget/Dialog.h"
 #include "widget/SliderListener.h"
@@ -32,8 +32,8 @@ class LawnStoneButton;
 class NewLawnButton;
 namespace Sexy
 {
-	class Slider;
-	class Checkbox;
+class Slider;
+class Checkbox;
 };
 
 class NewOptionsDialog : public Sexy::Dialog, public Sexy::SliderListener, public Sexy::CheckboxListener

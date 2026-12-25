@@ -18,6 +18,7 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
+#include <memory>
 
 #include "../Board.h"
 #include "LawnDialog.h"
@@ -200,15 +201,10 @@ void LawnDialog::ButtonPress([[maybe_unused]] int theId)
 
 void LawnDialog::ButtonDepress(int theId)
 {
-	if (mButtonDelay < 0 || mUpdateCnt > static_cast<uint>(mButtonDelay))
+	if (mButtonDelay < 0 || mUpdateCnt > static_cast<uint32_t>(mButtonDelay))
 	{
 		Dialog::ButtonDepress(theId);
 	}
-}
-
-void LawnDialog::CheckboxChecked()
-{
-	mApp->PlaySample(Sexy::SOUND_BUTTONCLICK);
 }
 
 void LawnDialog::KeyDown(KeyCode theKey)

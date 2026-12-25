@@ -27,6 +27,9 @@
 #include <array>
 #include <bit>
 #include <format>
+#include <cstring>
+#include <cstdint>
+#include <algorithm>
 constexpr const long POLYNOMIAL = 0x04c11db7L;
 
 using namespace Sexy;
@@ -359,14 +362,14 @@ void Buffer::WriteBytes(const uint8_t* theByte, int theCount)
 void Buffer::SetData(const ByteVector& theBuffer)
 {
 	mData = theBuffer;
-	mDataBitSize = mData.size() * 8;
+	mDataBitSize = static_cast<int>(mData.size() * 8);
 }
 
 void Buffer::SetData(uint8_t* thePtr, int theCount)
 {
 	mData.clear();
 	mData.insert(mData.begin(), thePtr, thePtr + theCount);
-	mDataBitSize = mData.size() * 8;
+	mDataBitSize = theCount * 8;
 }
 
 uint8_t Buffer::ReadByte() const

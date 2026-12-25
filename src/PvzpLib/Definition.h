@@ -19,17 +19,22 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __PVZPDEFINITION_H__
-#define __PVZPDEFINITION_H__
+#ifndef PVZP_PVZPLIB_DEFINITION_H
+#define PVZP_PVZPLIB_DEFINITION_H
 
 #include <string>
-#include <format>
+#include <string_view>
+#include "../ConstEnums.h"
 #include "PvzpCommon.h"
-#include "PvzpList.h"
-#include "PvzpDebug.h"
-#include "Reanimator.h"
 #include "PvzpParticle.h"
-#include "../SexyAppFramework/misc/XMLParser.h"
+
+namespace Sexy
+{
+class _Font;
+class Image;
+class SexyVector2;
+class XMLParser;
+}
 
 enum class DefFieldType : int
 {
@@ -135,14 +140,7 @@ bool                    IsFileInPakFile(const std::string& theFilePath);
 bool                    DefinitionIsCompiled(const std::string& theXMLFilePath);
 bool                    DefinitionReadCompiledFile(const std::string& theCompiledFilePath, const DefMap* theDefMap, void* theDefinition);
 void                    DefinitionFillWithDefaults(const DefMap* theDefMap, void* theDefinition);
-template<typename... Args>
-void                    DefinitionXmlError(XMLParser* theXmlParser, std::format_string<Args...> theFormat, Args&&... theArgs)
-{
-	std::string aFormattedMessage = std::vformat(theFormat.get(), std::make_format_args(theArgs...));
-	int aLine = theXmlParser->GetCurrentLineNum();
-	std::string aFileName = theXmlParser->GetFileName();
-	PvzpLogLn("{}({}): XML Definition Error: {}", aFileName, aLine, aFormattedMessage);
-}
+void                    DefinitionXmlError(XMLParser* theXmlParser, std::string_view theMessage);
 bool                    DefSymbolValueFromString(const DefSymbol* theSymbolMap, const char* theName, int* theResultValue);
 bool                    DefinitionReadXMLString(XMLParser* theXmlParser, std::string& theValue);
 bool                    DefinitionReadIntField(XMLParser* theXmlParser, int* theValue);
@@ -152,19 +150,12 @@ bool                    DefinitionReadEnumField(XMLParser* theXmlParser, int* th
 bool                    DefinitionReadVector2Field(XMLParser* theXmlParser, SexyVector2* theValue);
 bool                    DefinitionReadArrayField(XMLParser* theXmlParser, DefinitionArrayDef* theArray, const DefField* theField);
 bool                    DefinitionReadFloatTrackField(XMLParser* theXmlParser, FloatParameterTrack* theTrack);
-bool                    DefinitionReadFlagField(XMLParser* theXmlParser, const std::string& theElementName, uint* theResultValue, const DefSymbol* theSymbolMap);
+bool                    DefinitionReadFlagField(XMLParser* theXmlParser, const std::string& theElementName, uint32_t* theResultValue, const DefSymbol* theSymbolMap);
 bool                    DefinitionReadImageField(XMLParser* theXmlParser, Image** theImage);
 bool                    DefinitionReadFontField(XMLParser* theXmlParser, _Font** theFont);
 bool                    DefinitionReadField(XMLParser* theXmlParser, const DefMap* theDefMap, void* theDefinition, bool* theDone);
 bool                    DefinitionWriteCompiledFile(const std::string& theCompiledFilePath, const DefMap* theDefMap, void* theDefinition);
 bool                    DefinitionCompileFile(const std::string& theXMLFilePath, const std::string& theCompiledFilePath, const DefMap* theDefMap, void* theDefinition);
-
-void                    DefMapWriteToCache(void*& theWritePtr, const DefMap* theDefMap, void* theDefinition);
-void                    DefWriteToCacheString(void*& theWritePtr, const char** theValue);
-void                    DefWriteToCacheArray(void*& theWritePtr, DefinitionArrayDef* theValue, const DefMap* theDefMap);
-void                    DefWriteToCacheFloatTrack(void*& theWritePtr, FloatParameterTrack* theValue);
-void                    DefWriteToCacheImage(void*& theWritePtr, Image** theValue);
-void                    DefWriteToCacheFont(void*& theWritePtr, _Font** theValue);
 
 void*                   DefinitionCompressCompiledBuffer(void* theBuffer, unsigned int theBufferSize, unsigned int* theResultSize);
 
@@ -178,15 +169,6 @@ unsigned int DefinitionGetDeepSize(const DefMap* theDefMap, void* theDefinition)
 unsigned int DefinitionGetSize(const DefMap* theDefMap, void* theDefinition);
 void*        DefinitionAlloc(int theSize);
 void*                   DefinitionUncompressCompiledBuffer(void* theCompressedBuffer, size_t theCompressedBufferSize, size_t& theUncompressedSize, const std::string& theCompiledFilePath);
-uint                    DefinitionCalcHashSymbolMap(int aSchemaHash, const DefSymbol* theSymbolMap);
-uint                    DefinitionCalcHashDefMap(int aSchemaHash, const DefMap* theDefMap, PvzpList<const DefMap*>& theProgressMaps);
-uint                    DefinitionCalcHash(const DefMap* theDefMap);
-inline bool             DefReadFromCacheString(void*& theReadPtr, const char** theString);
-inline bool             DefReadFromCacheArray(void*& theReadPtr, DefinitionArrayDef* theArray, const DefMap* theDefMap);
-inline bool             DefReadFromCacheImage(void*& theReadPtr, Image** theImage);
-inline bool             DefReadFromCacheFont(void*& theReadPtr, _Font** theFont);
-inline bool             DefReadFromCacheFloatTrack(void*& theReadPtr, FloatParameterTrack* theTrack);
-bool                    DefMapReadFromCache(void*& theReadPtr, const DefMap* theDefMap, void* theDefinition);
 bool                    DefinitionCompileAndLoad(const std::string& theXMLFilePath, const DefMap* theDefMap, void* theDefinition);
 bool                    DefinitionLoadMap(XMLParser* theXmlParser, const DefMap* theDefMap, void* theDefinition);
 bool                    DefinitionLoadImage(Image** theImage, const std::string& theName);

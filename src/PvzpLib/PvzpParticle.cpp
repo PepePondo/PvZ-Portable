@@ -20,14 +20,18 @@
  */
 
 #include "PvzpDebug.h"
+#include "PvzpLog.h"
 #include "Definition.h"
 #include "PvzpParticle.h"
 #include "EffectSystem.h"
 #include "../GameConstants.h"
 #include "graphics/Graphics.h"
-#include "graphics/GLInterface.h"
+#include "graphics/MemoryImage.h"
+#include "misc/SexyMatrix.h"
 #include <algorithm>
 #include <format>
+#include <memory>
+#include <cstdint>
 
 int gParticleDefCount;
 std::unique_ptr<PvzpParticleDefinition[]> gParticleDefArray;
@@ -372,7 +376,7 @@ PvzpParticle* PvzpParticleEmitter::SpawnParticle(int theIndex, int theSpawnCount
 	else
 		aLaunchAngle = DEG_TO_RAD(FloatTrackEvaluate(mEmitterDef->mLaunchAngle, mSystemTimeValue, aLaunchAngleInterp));
 
-	float aPosX, aPosY;
+	float aPosX = 0.0f, aPosY = 0.0f;
 	switch (mEmitterDef->mEmitterType)
 	{
 	case EmitterType::EMITTER_CIRCLE:
@@ -471,6 +475,13 @@ float PvzpParticleEmitter::ParticleTrackEvaluate(FloatParameterTrack& theTrack, 
 	return FloatTrackEvaluate(theTrack, theParticle->mParticleTimeValue, theParticle->mParticleInterp[theParticleTrack]);
 }
 
+// Use the Windows CRT rand() LCG on all platforms to match the original game.
+static inline float ParticleShakeRand(uint32_t& theSeed)
+{
+	theSeed = theSeed * 214013u + 2531011u;
+	return ((theSeed >> 16) & 0x7FFFu) / 32767.0f * 2.0f - 1.0f;
+}
+
 void PvzpParticleEmitter::UpdateParticleField(PvzpParticle* theParticle, ParticleField* theParticleField, float theParticleTimeValue, int theFieldIndex)
 {
 	PVZP_ASSERT(theFieldIndex < MAX_PARTICLE_FIELDS);
@@ -539,34 +550,13 @@ void PvzpParticleEmitter::UpdateParticleField(PvzpParticle* theParticle, Particl
 		int aLastRandSeed = theParticle->mParticleAge - 1;
 		if (aLastRandSeed == -1)
 			aLastRandSeed = theParticle->mParticleDuration - 1;
-		const unsigned int aLastSeed = static_cast<unsigned int>(aLastRandSeed * reinterpret_cast<uintptr_t>(theParticle));
-		PvzpParticleShakeCache& aShakeCache = mParticleSystem->mParticleHolder->GetShakeCache(theParticle);
-		int aLastRandomX;
-		int aLastRandomY;
-		if (aShakeCache.mValid && aShakeCache.mSeed == aLastSeed)
-		{
-			aLastRandomX = aShakeCache.mRandomX;
-			aLastRandomY = aShakeCache.mRandomY;
-		}
-		else
-		{
-			srand(aLastSeed);
-			aLastRandomX = rand();
-			aLastRandomY = rand();
-		}
-		theParticle->mPosition.x -= aLastX * (static_cast<float>(aLastRandomX) / static_cast<float>(RAND_MAX) * 2.0f - 1.0f);
-		theParticle->mPosition.y -= aLastY * (static_cast<float>(aLastRandomY) / static_cast<float>(RAND_MAX) * 2.0f - 1.0f);
+		uint32_t aLastSeed = static_cast<uint32_t>(aLastRandSeed) * static_cast<uint32_t>(reinterpret_cast<uintptr_t>(theParticle));
+		theParticle->mPosition.x -= aLastX * ParticleShakeRand(aLastSeed);
+		theParticle->mPosition.y -= aLastY * ParticleShakeRand(aLastSeed);
 		// apply this frame's random shake offset
-		const unsigned int aCurrentSeed = static_cast<unsigned int>(theParticle->mParticleAge * reinterpret_cast<uintptr_t>(theParticle));
-		srand(aCurrentSeed);
-		const int aCurrentRandomX = rand();
-		const int aCurrentRandomY = rand();
-		theParticle->mPosition.x += x * (static_cast<float>(aCurrentRandomX) / static_cast<float>(RAND_MAX) * 2.0f - 1.0f);
-		theParticle->mPosition.y += y * (static_cast<float>(aCurrentRandomY) / static_cast<float>(RAND_MAX) * 2.0f - 1.0f);
-		aShakeCache.mSeed = aCurrentSeed;
-		aShakeCache.mRandomX = aCurrentRandomX;
-		aShakeCache.mRandomY = aCurrentRandomY;
-		aShakeCache.mValid = true;
+		uint32_t aCurrentSeed = static_cast<uint32_t>(theParticle->mParticleAge) * static_cast<uint32_t>(reinterpret_cast<uintptr_t>(theParticle));
+		theParticle->mPosition.x += x * ParticleShakeRand(aCurrentSeed);
+		theParticle->mPosition.y += y * ParticleShakeRand(aCurrentSeed);
 		break;
 	}
 	case ParticleFieldType::FIELD_CIRCLE:
@@ -1116,7 +1106,7 @@ void PvzpParticleSystem::OverrideColor(const char* theEmitterName, const Color& 
 	for (PvzpListNode<ParticleEmitterID>* aNode = mEmitterList.mHead; aNode != nullptr; aNode = aNode->mNext)
 	{
 		PvzpParticleEmitter* aEmitter = mParticleHolder->mEmitters.DataArrayGet(static_cast<unsigned int>(aNode->mValue));
-		if (theEmitterName == nullptr || strcasecmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
+		if (theEmitterName == nullptr || Sexy::StrEqualsIgnoreCase(theEmitterName, aEmitter->mEmitterDef->mName))
 			aEmitter->mColorOverride = theColor;
 	}
 }
@@ -1126,7 +1116,7 @@ void PvzpParticleSystem::OverrideExtraAdditiveDraw(const char* theEmitterName, b
 	for (PvzpListNode<ParticleEmitterID>* aNode = mEmitterList.mHead; aNode != nullptr; aNode = aNode->mNext)
 	{
 		PvzpParticleEmitter* aEmitter = mParticleHolder->mEmitters.DataArrayGet(static_cast<unsigned int>(aNode->mValue));
-		if (theEmitterName == nullptr || strcasecmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
+		if (theEmitterName == nullptr || Sexy::StrEqualsIgnoreCase(theEmitterName, aEmitter->mEmitterDef->mName))
 			aEmitter->mExtraAdditiveDrawOverride = theEnableExtraAdditiveDraw;
 	}
 }
@@ -1136,7 +1126,7 @@ void PvzpParticleSystem::OverrideImage(const char* theEmitterName, Image* theIma
 	for (PvzpListNode<ParticleEmitterID>* aNode = mEmitterList.mHead; aNode != nullptr; aNode = aNode->mNext)
 	{
 		PvzpParticleEmitter* aEmitter = mParticleHolder->mEmitters.DataArrayGet(static_cast<unsigned int>(aNode->mValue));
-		if (theEmitterName == nullptr || strcasecmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
+		if (theEmitterName == nullptr || Sexy::StrEqualsIgnoreCase(theEmitterName, aEmitter->mEmitterDef->mName))
 			aEmitter->mImageOverride = theImage;
 	}
 }
@@ -1146,7 +1136,7 @@ void PvzpParticleSystem::OverrideFrame(const char* theEmitterName, int theFrame)
 	for (PvzpListNode<ParticleEmitterID>* aNode = mEmitterList.mHead; aNode != nullptr; aNode = aNode->mNext)
 	{
 		PvzpParticleEmitter* aEmitter = mParticleHolder->mEmitters.DataArrayGet(static_cast<unsigned int>(aNode->mValue));
-		if (theEmitterName == nullptr || strcasecmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
+		if (theEmitterName == nullptr || Sexy::StrEqualsIgnoreCase(theEmitterName, aEmitter->mEmitterDef->mName))
 			aEmitter->mFrameOverride = theFrame;
 	}
 }
@@ -1156,7 +1146,7 @@ void PvzpParticleSystem::OverrideScale(const char* theEmitterName, float theScal
 	for (PvzpListNode<ParticleEmitterID>* aNode = mEmitterList.mHead; aNode != nullptr; aNode = aNode->mNext)
 	{
 		PvzpParticleEmitter* aEmitter = mParticleHolder->mEmitters.DataArrayGet(static_cast<unsigned int>(aNode->mValue));
-		if (theEmitterName == nullptr || strcasecmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
+		if (theEmitterName == nullptr || Sexy::StrEqualsIgnoreCase(theEmitterName, aEmitter->mEmitterDef->mName))
 			aEmitter->mScaleOverride = theScale;
 	}
 }
@@ -1166,7 +1156,7 @@ PvzpParticleEmitter* PvzpParticleSystem::FindEmitterByName(const char* theEmitte
 	for (PvzpListNode<ParticleEmitterID>* aNode = mEmitterList.mHead; aNode != nullptr; aNode = aNode->mNext)
 	{
 		PvzpParticleEmitter* aEmitter = mParticleHolder->mEmitters.DataArrayGet(static_cast<unsigned int>(aNode->mValue));
-		if (strcasecmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
+		if (Sexy::StrEqualsIgnoreCase(theEmitterName, aEmitter->mEmitterDef->mName))
 			return aEmitter;
 	}
 	return nullptr;
@@ -1177,7 +1167,7 @@ PvzpEmitterDefinition* PvzpParticleSystem::FindEmitterDefByName(const char* theE
 	for (int i = 0; i < mParticleDef->mEmitterDefCount; i++)
 	{
 		PvzpEmitterDefinition* aEmitterDef = &mParticleDef->mEmitterDefs[i];
-		if (strcasecmp(theEmitterName, aEmitterDef->mName) == 0)
+		if (Sexy::StrEqualsIgnoreCase(theEmitterName, aEmitterDef->mName))
 			return aEmitterDef;
 	}
 	return nullptr;
@@ -1252,7 +1242,6 @@ void PvzpParticleHolder::InitializeHolder()
 	mParticleSystems.DataArrayInitialize(1024U, "particle systems");
 	mEmitters.DataArrayInitialize(1024U, "emitters");
 	mParticles.DataArrayInitialize(1024U, "particles");
-	mShakeCache = std::make_unique<PvzpParticleShakeCache[]>(mParticles.mMaxSize);
 	mParticleListNodeAllocator.Initialize(1024, sizeof(PvzpListNode<ParticleID>));
 	mEmitterListNodeAllocator.Initialize(1024, sizeof(PvzpListNode<ParticleEmitterID>));
 }
@@ -1262,7 +1251,6 @@ void PvzpParticleHolder::DisposeHolder()
 	mParticleSystems.DataArrayDispose();
 	mEmitters.DataArrayDispose();
 	mParticles.DataArrayDispose();
-	mShakeCache.reset();
 	mParticleListNodeAllocator.FreeAll();
 	mEmitterListNodeAllocator.FreeAll();
 }

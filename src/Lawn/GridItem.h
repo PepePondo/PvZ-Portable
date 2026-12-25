@@ -19,8 +19,8 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __GRIDITEM_H__
-#define __GRIDITEM_H__
+#ifndef PVZP_LAWN_GRIDITEM_H
+#define PVZP_LAWN_GRIDITEM_H
 
 #include <cstdint>
 #include "../ConstEnums.h"
@@ -32,7 +32,7 @@ class Board;
 class Zombie;
 namespace Sexy
 {
-	class Graphics;
+class Graphics;
 };
 
 class MotionTrailFrame

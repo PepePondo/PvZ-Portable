@@ -21,6 +21,7 @@
 
 #include "../Board.h"
 #include "../LawnCommon.h"
+#include "../../PvzpLib/PvzpLog.h"
 #include "GameButton.h"
 #include "StoreScreen.h"
 #include "ZombatarWidget.h"
@@ -31,7 +32,6 @@
 #include "../../Resources.h"
 #include "../System/Music.h"
 #include "../ToolTipWidget.h"
-#include "../System/SaveGame.h"
 #include "../../GameConstants.h"
 #include "../System/PlayerInfo.h"
 #include "../System/ProfileMgr.h"
@@ -45,6 +45,8 @@
 #include "widget/WidgetManager.h"
 #include <algorithm>
 #include <format>
+#include <memory>
+#include "graphics/Graphics.h"
 
 static float gFlowerCenter[3][2] = { { 765.0f, 483.0f }, { 663.0f, 455.0f }, { 701.0f, 439.0f } };
 
@@ -62,11 +64,8 @@ GameSelectorOverlay::GameSelectorOverlay(GameSelector* theGameSelector)
 
 GameSelector::GameSelector(LawnApp* theApp)
 {
-	mLoadedResourceNames.push_back("DelayLoad_Zombatar");
-	mLoadedResourceNames.push_back("DelayLoad_Almanac");
-
-	for (std::string& resource : mLoadedResourceNames)
-		PvzpLoadResources(resource.c_str());
+	mResourceGroups.Acquire("DelayLoad_Zombatar");
+	mResourceGroups.Acquire("DelayLoad_Almanac");
 
 	mApp = theApp;
 	mLevel = 1;
@@ -1164,7 +1163,7 @@ void GameSelector::ClickedAdventure()
 	mHandReanimID = mApp->ReanimationGetID(aHandReanim);
 	mApp->PlayFoley(FoleyType::FOLEY_DIRT_RISE);
 	for (int i = 0; i < aHandReanim->mDefinition->mTracks.count; i++)
-		if (!strncasecmp(aHandReanim->mDefinition->mTracks.tracks[i].mName, "rock", 4))
+		if (Sexy::StrStartsWithIgnoreCase(aHandReanim->mDefinition->mTracks.tracks[i].mName, "rock"))
 			aHandReanim->mTrackInstances[i].mIgnoreClipRect = true;
 }
 

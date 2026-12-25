@@ -22,18 +22,20 @@
  * along with PvZ-Portable. If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef __PAKINTERFACE_H__
-#define __PAKINTERFACE_H__
+#ifndef PVZP_SEXYAPPFRAMEWORK_PAKLIB_PAKINTERFACE_H
+#define PVZP_SEXYAPPFRAMEWORK_PAKLIB_PAKINTERFACE_H
 
-#include <map>
+#include <unordered_map>
 #include <list>
 #include <string>
 #include <string_view>
 #include <cstdint>
 #include <cstdio>
 #include <mutex>
+#include <memory>
 #include <array>
 #include <span>
+#include "FileSystem.h"
 
 class PakCollection;
 
@@ -50,15 +52,16 @@ public:
 	int						mSize;					//+0x2C: size in bytes
 };
 
-typedef std::map<std::string, PakRecord> PakRecordMap;
+typedef std::unordered_map<std::string, PakRecord, Sexy::CaseInsensitiveHash, Sexy::CaseInsensitiveEqual> PakRecordMap;
 
 // a PakCollection represents one pak file's storage
 class PakCollection
 {
 public:
-#ifdef LOW_MEMORY
+#ifdef PVZP_LOW_MEMORY
 	FILE*						mFileHandle;
 	std::mutex					mFileMutex;
+	long						mFilePos = 0;
 
 	explicit PakCollection(FILE* theFileHandle) : mFileHandle(theFileHandle) {}
 
@@ -67,9 +70,10 @@ public:
 	size_t ReadAt(void* thePtr, int theOffset, int theSize)
 	{
 		std::scoped_lock aLock(mFileMutex);
-		if (fseek(mFileHandle, theOffset, SEEK_SET) != 0)
+		if (mFilePos != theOffset && fseek(mFileHandle, theOffset, SEEK_SET) != 0)
 			return 0;
 		size_t aRead = fread(thePtr, 1, theSize, mFileHandle);
+		mFilePos = theOffset + static_cast<long>(aRead);
 		for (auto& aByte : std::span{static_cast<uint8_t*>(thePtr), aRead})
 			aByte ^= 0xF7;
 		return aRead;
@@ -87,10 +91,10 @@ typedef std::list<PakCollection> PakCollectionList;
 
 struct PFILE
 {
-	PakRecord*				mRecord;
+	const PakRecord*		mRecord;
 	int						mPos;
 	FILE*					mFP;
-#ifdef LOW_MEMORY
+#ifdef PVZP_LOW_MEMORY
 	static constexpr int	BUFFER_SIZE = 8192;
 	std::array<uint8_t, BUFFER_SIZE>	mBuffer;
 	int						mBufferStart;
@@ -108,8 +112,6 @@ public:
 	virtual size_t			FRead(void* thePtr, int theElemSize, int theCount, PFILE* theFile) = 0;
 	virtual int				FGetC(PFILE* theFile) = 0;
 	virtual int				UnGetC(int theChar, PFILE* theFile) = 0;
-	virtual char*			FGetS(char* thePtr, int theSize, PFILE* theFile) = 0;
-	virtual int				FEof(PFILE* theFile) = 0;
 };
 
 class PakInterface : public PakInterfaceBase
@@ -126,6 +128,8 @@ public:
 	~PakInterface();
 
 	bool					AddPakFile(const std::string& theFileName);
+	const PakRecord*		FindRecord(std::string_view theFileName) const;
+	bool					Contains(std::string_view theFileName) const { return FindRecord(theFileName) != nullptr; }
 	PFILE*					FOpen(const char* theFileName, const char* theAccess) override;
 	int						FClose(PFILE* theFile) override;
 	int						FSeek(PFILE* theFile, long theOffset, int theOrigin) override;
@@ -133,12 +137,22 @@ public:
 	size_t					FRead(void* thePtr, int theElemSize, int theCount, PFILE* theFile) override;
 	int						FGetC(PFILE* theFile) override;
 	int						UnGetC(int theChar, PFILE* theFile) override;
-	char*					FGetS(char* thePtr, int theSize, PFILE* theFile) override;
-	int						FEof(PFILE* theFile) override;
 
 };
 
 extern PakInterface* gPakInterface;
+
+struct PFileCloser
+{
+	void operator()(PFILE* theFile) const noexcept { gPakInterface->FClose(theFile); }
+};
+
+using PFilePtr = std::unique_ptr<PFILE, PFileCloser>;
+
+inline PFilePtr OpenPakFile(const char* theFileName, const char* theAccess)
+{
+	return PFilePtr(gPakInterface->FOpen(theFileName, theAccess));
+}
 
 [[maybe_unused]]
 static PFILE* p_fopen(const char* theFileName, const char* theAccess)
@@ -171,14 +185,6 @@ static size_t p_fread(void* thePtr, int theSize, int theCount, PFILE* theFile)
 }
 
 [[maybe_unused]]
-static size_t p_fwrite(const void* thePtr, int theSize, int theCount, PFILE* theFile)
-{
-	if (theFile->mFP == nullptr)
-		return 0;
-	return fwrite(thePtr, theSize, theCount, theFile->mFP);
-}
-
-[[maybe_unused]]
 static int p_fgetc(PFILE* theFile)
 {
 	return gPakInterface->FGetC(theFile);
@@ -190,16 +196,12 @@ static int p_ungetc(int theChar, PFILE* theFile)
 	return gPakInterface->UnGetC(theChar, theFile);
 }
 
-[[maybe_unused]]
-static char* p_fgets(char* thePtr, int theSize, PFILE* theFile)
+namespace Sexy
 {
-	return gPakInterface->FGetS(thePtr, theSize, theFile);
+class Buffer;
+
+bool ReadAssetFile(const std::string& theFileName, Buffer* theBuffer);
+bool ReadAssetString(const std::string& theFileName, std::string* theString);
 }
 
-[[maybe_unused]]
-static int p_feof(PFILE* theFile)
-{
-	return gPakInterface->FEof(theFile);
-}
-
-#endif //__PAKINTERFACE_H__
+#endif //PVZP_SEXYAPPFRAMEWORK_PAKLIB_PAKINTERFACE_H
