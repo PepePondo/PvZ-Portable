@@ -139,4 +139,4 @@ jobs:
           gh release create "$tag" pvz-portable-porthub-arm64-v8a.apk -R "$GITHUB_REPOSITORY" \
             --target "$(git rev-parse HEAD)" --latest \
             --title "PvZ Portable for PortHub (build $GITHUB_RUN_NUMBER)" \
-            --notes "PvZ Portable with PortHub's patch: imports Plants vs. Zombies from Internal storage/PortHub/Plants vs Zombies, where PortHub copies it, by itself instead of waiting on its import screen. Installs next to the original app as io.github.wszqkzqk.pvzportable.porthub. arm64. Built from $(git rev-parse --short HEAD)."
+            --notes "PvZ Portable with PortHub's patch: imports Plants vs. Zombies from Internal storage/PortHub/Plants vs Zombies, where PortHub copies it, by itself instead of waiting on its import screen. A controller moves a pointer: left stick (D-pad or right stick for slow moves), A clicks, B puts back a held plant, Y pauses, Start opens the menu. Button and almanac texts of the Steam version are corrected. Installs next to the original app as io.github.wszqkzqk.pvzportable.porthub. arm64. Built from $(git rev-parse --short HEAD)."
