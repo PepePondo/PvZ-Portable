@@ -1644,6 +1644,7 @@ void LawnApp::LoadingThreadProc()
 		return;
 
 	PvzpStringListLoad("Properties/LawnStrings.txt");
+	PvzpStringListMatchLaterReleases();
 	PvzpStringListReadFile("Properties/ZombatarTOS.txt");
 
 	// Load localized properties AFTER LawnStrings so they can override string values

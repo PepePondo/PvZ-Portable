@@ -22,6 +22,9 @@
 #include <format>
 #include <cstring>
 #include <algorithm>
+#include <optional>
+#include <string>
+#include <vector>
 #include "PvzpDebug.h"
 #include "PvzpLog.h"
 #include "PvzpCommon.h"
@@ -160,6 +163,66 @@ void PvzpStringListLoad(const char* theFileName)
 {
 	if (!PvzpStringListReadFile(theFileName))
 		PvzpErrorMessageBox(std::format("Failed to load string list file '{}'", theFileName), "Error");
+}
+
+// PortHub: the later releases (Steam's 1.2.0.1096 and the non-English GOTY editions) renamed a few strings this engine
+// asks for. Puts their text under the old names, as scripts/make-compat-overrides.py does with an extra file.
+// Releases that still use the old names have none of these keys, so nothing changes for them.
+void PvzpStringListMatchLaterReleases()
+{
+	const auto& aStrings = gSexyAppBase->mStringProperties;
+	const auto aFind = [&](std::string_view theName) -> std::optional<std::string>
+	{
+		auto anItr = aStrings.find(theName);
+		if (anItr == aStrings.end())
+			return std::nullopt;
+		return std::string(anItr->second);
+	};
+
+	if (auto aText = aFind("NOT_ENCOUNTERED_YET_DESCRIPTION"))
+		gSexyAppBase->SetString("NOT_ENCOUNTERED_YET", *aText);
+
+	if (auto aText = aFind("RESTART_LEVEL_BUTTON"))
+	{
+		gSexyAppBase->SetString("RESTART_LEVEL", *aText);
+
+		// The engine passes a tenth of the price and expects the text to end it with a 0
+		constexpr std::string_view aTag = "{SELL_PRICE}";
+		auto aPrice = aFind("CRAZY_DAVE_1700");
+		if (aPrice && aPrice->find("{SELL_PRICE}0") == std::string::npos)
+		{
+			if (size_t aPos = aPrice->find(aTag); aPos != std::string::npos)
+			{
+				aPrice->insert(aPos + aTag.size(), "0");
+				gSexyAppBase->SetString("CRAZY_DAVE_1700", *aPrice);
+			}
+		}
+	}
+
+	// Almanac: the first paragraph moved to [X_DESCRIPTION_HEADER]
+	constexpr std::string_view aHeaderEnd = "_HEADER";
+	std::vector<std::pair<std::string, std::string>> aDescriptions;
+	for (const auto& [aName, aHeader] : aStrings)
+	{
+		if (!std::string_view(aName).ends_with("_DESCRIPTION_HEADER"))
+			continue;
+		std::string aKey(aName.substr(0, aName.size() - aHeaderEnd.size()));
+		auto aText = aFind(aKey);
+		if (!aText)
+			continue;
+		if (aKey == "ZOMBONI_DESCRIPTION")
+		{
+			// This one still has its first paragraph, only with an extra line break
+			constexpr std::string_view aLine = "{SHORTLINE}\n";
+			for (size_t aPos; (aPos = aText->find(aLine)) != std::string::npos; )
+				aText->erase(aPos, aLine.size());
+			aDescriptions.emplace_back(aKey, *aText);
+		}
+		else
+			aDescriptions.emplace_back(aKey, std::string(aHeader) + "\n" + *aText);
+	}
+	for (const auto& [aKey, aText] : aDescriptions)
+		gSexyAppBase->SetString(aKey, aText);
 }
 
 std::string_view PvzpStringListFind(std::string_view theName)

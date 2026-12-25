@@ -60,6 +60,7 @@ bool                PvzpStringListReadValue(const char*& thePtr, std::string& th
 bool                PvzpStringListReadItems(const char* theFileText);
 bool                PvzpStringListReadFile(const char* theFileName);
 void                PvzpStringListLoad(const char* theFileName);
+void                PvzpStringListMatchLaterReleases();
 std::string_view    PvzpStringListFind(std::string_view theName);
 std::string_view    PvzpStringTranslate(std::string_view theString);
 inline std::string_view PvzpStringTranslate(const char* theString)

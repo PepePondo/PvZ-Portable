@@ -26,6 +26,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -42,6 +43,7 @@ import java.io.File;
 public class PvZPortableActivity extends SDLActivity {
     private static final String TAG = "PvZPortable";
     private OnBackInvokedCallback mBackCallback;
+    private PadPointer mPadPointer;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -60,6 +62,9 @@ public class PvZPortableActivity extends SDLActivity {
         super.onCreate(savedInstanceState);
         hideSystemUI();
         setupImeLayoutAdjustment();
+        if (mLayout != null) mPadPointer = new PadPointer(this, mLayout, this::dispatchBackToSdl);
+        // Android frames the game in its focus colour after a button or key press
+        if (mSurface != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) mSurface.setDefaultFocusHighlightEnabled(false);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             mBackCallback = this::dispatchBackToSdl;
@@ -107,6 +112,29 @@ public class PvZPortableActivity extends SDLActivity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) hideSystemUI();
+    }
+
+    // PortHub: a controller moves a pointer, see PadPointer
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        return (mPadPointer != null && mPadPointer.onMotion(event)) || super.dispatchGenericMotionEvent(event);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        return (mPadPointer != null && mPadPointer.onKey(event)) || super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        if (mPadPointer != null) mPadPointer.hide();
+        return super.dispatchTouchEvent(event);
+    }
+
+    @Override
+    protected void onPause() {
+        if (mPadPointer != null) mPadPointer.release();
+        super.onPause();
     }
 
     @Override
